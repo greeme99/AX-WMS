@@ -1,0 +1,62 @@
+# ERP가 WMS에 발행할 출하지시 Event 계약의 G0 원안과 중앙 Catalog 정합 기록이다.
+status: approved-in-central-catalog
+decision_owner: Claude and Platform Team
+event:
+  specversion: "1.0"
+  type: com.ax.erp.shipment-instruction.issued.v1
+  source: /domains/erp
+  subject: shipment-instructions/{shipmentInstructionId}
+  datacontenttype: application/json
+  idempotency:
+    event_key: id
+    business_key: shipmentInstructionId+version
+payload:
+  required:
+    - shipmentInstructionId
+    - shipmentInstructionNo
+    - version
+    - companyCode
+    - warehouseCode
+    - salesOrderId
+    - requestedShipAt
+    - lines
+  properties:
+    shipmentInstructionId: { type: string, format: uuid }
+    shipmentInstructionNo: { type: string, maxLength: 50 }
+    version: { type: integer, minimum: 1 }
+    companyCode: { type: string, maxLength: 10 }
+    warehouseCode: { type: string, maxLength: 30 }
+    salesOrderId: { type: string, format: uuid }
+    salesOrderNo: { type: string, maxLength: 50 }
+    customerId: { type: string, format: uuid }
+    shipToCode: { type: string, maxLength: 50 }
+    requestedShipAt: { type: string, format: date-time }
+    priority: { type: string, enum: [NORMAL, URGENT], default: NORMAL }
+    lines:
+      type: array
+      minItems: 1
+      items:
+        required: [lineId, salesOrderLineId, itemId, quantity, uom]
+        properties:
+          lineId: { type: string, format: uuid }
+          salesOrderLineId: { type: string, format: uuid }
+          itemId: { type: string, format: uuid }
+          quantity: { type: string, pattern: "^[0-9]+(\\.[0-9]+)?$" }
+          uom: { type: string, maxLength: 10 }
+          lotPolicy: { type: string, enum: [NONE, FIFO, FEFO] }
+          requestedLotNo: { type: string, maxLength: 80 }
+consumer_rules:
+  - WMS는 동일 shipmentInstructionId와 version을 한 번만 반영한다.
+  - version이 증가한 변경은 Picking 시작 전까지만 자동 반영한다.
+  - 고객·수주 원본은 ERP에 남고 WMS는 실행에 필요한 참조만 저장한다.
+  - 주소와 개인정보는 Payload에 넣지 않고 shipToCode로 참조한다.
+central_contract:
+  source: AX-Platform/platform/packages/event-schema/src/erp-events.ts
+  registered_at: 2026-07-18
+  compatibility: >
+    중앙 ShipmentInstructionPayload의 required 필드는 본 계약의 required 필드와 일치한다.
+    본 원안의 salesOrderNo, customerId, shipToCode, priority, requestedLotNo는 중앙 v1에 포함되지 않은 선택 후보이므로 WMS가 의존하지 않는다.
+resolved_decisions:
+  - Cancelled Event는 com.ax.erp.shipment-instruction.cancelled.v1으로 별도 발행한다.
+  - 부족재고 결과는 WMS 비동기 결과 Event 방향이며 Event 명칭과 Payload는 Allocation 단계 승인 대상으로 남긴다.
+  - warehouseCode 원천은 WMS Warehouse이며 ERP가 선택값을 출하지시에 포함한다.

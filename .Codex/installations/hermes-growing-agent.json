@@ -1,0 +1,18 @@
+{
+  "name": "hermes-growing-agent",
+  "version": "1.1.0",
+  "installed_at": "2026-07-18T09:25:42.1066440Z",
+  "managed_hashes": {
+    "GROWING-AGENT.md": "b84d4db1ddb5d9ea00c5331e5ce38f1462ffb6bc4ba850ee46b65ce460d39f31",
+    ".Codex/scripts/Resolve-LearningDraft.ps1": "af1534b63df5c320d915f620d419a5bb92cb0ac2389c649df4999102d744ac89",
+    ".Codex/scripts/Record-SkillUsage.ps1": "fc8c2b9668ed398dd8cdba8efac1b7fc28253aef1891f6515fe934a9716b3dd7",
+    ".Codex/scripts/Invoke-Curator.ps1": "d4400ad7fd85f3fd76ea9f8ed9e6f99d8d9a6b822a76622025c96d31ed86d768",
+    ".Codex/scripts/Test-LearningLoop.ps1": "95a4a121092ee2bae1d20bf7dfc2647928e2e5d595b82785200154ce4d7a7163",
+    ".Codex/skills/project-workflow/SKILL.md": "706059b01fc7cfe86a2d850120334bc0d58f0f4f288d13e83571543f85c05462",
+    ".Codex/skills/ponytail/SKILL.md": "46a57e26a2632e7fa40eae6a3cf3011ccdc4d8db19d8f8617907d6b5deef055e",
+    ".Codex/skills/ponytail-review/SKILL.md": "6c8b7e5c897a406b66da6aabda7fa6509e8d1d447e73e602265d7986497445d1",
+    ".Codex/skills/pending/README.md": "e3f2748e54a66393809eee45f0896804f9183e2d2de7603a810738fc31b0b136",
+    ".Codex/memory/pending/README.md": "94b73b6474a05d8e5749defb575772286824aef6c812ca2027ae904d0bd37860",
+    "memory/pending/README.md": "675b63a52deccfa45200b2977d73da166b9bea3d3d261ff0c6f43f984ddd7e10"
+  }
+}

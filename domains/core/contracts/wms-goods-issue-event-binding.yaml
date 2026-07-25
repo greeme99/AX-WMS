@@ -1,0 +1,27 @@
+# 중앙 WMS GoodsIssuePayload와 ERP Order-to-Cash 상관키 Binding. optional 가산 확장으로 하위호환한다.
+status: approved-central-binding
+central_contract:
+  source: AX-Platform/platform/packages/event-schema/src/wms-events.ts
+  event_type: com.ax.wms.goods-issue.recorded.v1
+  catalog_version: 0.4.0
+producer: /domains/wms
+consumer: /domains/erp
+payload_binding:
+  refType:
+    value: SHIPMENT_INSTRUCTION
+    required_when: OutboundOrder가 ERP Shipment Instruction에서 생성된 경우
+  refId:
+    value_from: wms.outbound_order_lines.source_line_id
+    semantic: ERP shipmentInstructionLineId
+  refDoc:
+    value_from: wms.outbound_orders.shipment_instruction_no
+consumer_endpoint:
+  path: /api/v1/internal/events/wms-goods-issue
+  idempotency: CloudEvent id Inbox
+compatibility:
+  - refType과 refId는 optional 가산 필드이므로 기존 Consumer를 깨지 않는다.
+  - ERP는 refType 또는 refId가 없으면 주문 이행과 무관한 출고로 간주한다.
+invariants:
+  - WMS 내부 OutboundOrderLine id를 refId로 사용하지 않는다.
+  - ERP가 issued Event에 보낸 lineId를 sourceLineId로 보존하고 출고 Event refId로 되돌린다.
+  - 동일 Goods Issue와 Outbox Event는 한 DB 트랜잭션에서 생성한다.

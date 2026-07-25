@@ -1,0 +1,565 @@
+# 독립 AX-WMS G0 승인 API Baseline. G2-1에서 Outbound 조회가 구현됐다.
+openapi: 3.1.0
+info:
+  title: AX WMS Service API
+  version: 0.2.0-g0-baseline
+  description: >
+    실물재고·로케이션·입출고·실사의 독립 WMS 승인 계약이다.
+    모든 쓰기 API는 Idempotency-Key가 필수이며 오류는 RFC 9457 Problem Details를 사용한다.
+servers:
+  - url: /api/v1
+security:
+  - bearerAuth: []
+tags:
+  - { name: Warehouses }
+  - { name: Locations }
+  - { name: Stock }
+  - { name: Inbound }
+  - { name: Outbound }
+  - { name: InventoryControl }
+paths:
+  /warehouses:
+    get:
+      tags: [Warehouses]
+      operationId: listWarehouses
+      responses:
+        "200":
+          description: 창고 목록
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Warehouse" }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      tags: [Warehouses]
+      operationId: createWarehouse
+      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WarehouseCreate" }
+      responses:
+        "201":
+          description: 창고 생성
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Warehouse" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /locations:
+    get:
+      tags: [Locations]
+      operationId: listLocations
+      parameters:
+        - { name: warehouseCode, in: query, schema: { type: string } }
+        - { name: status, in: query, schema: { $ref: "#/components/schemas/LocationStatus" } }
+      responses:
+        "200":
+          description: Location 목록
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Location" }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      tags: [Locations]
+      operationId: createLocation
+      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LocationCreate" }
+      responses:
+        "201":
+          description: Location 생성
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Location" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /stock:
+    get:
+      tags: [Stock]
+      operationId: listStock
+      parameters:
+        - { name: warehouseCode, in: query, schema: { type: string } }
+        - { name: locationCode, in: query, schema: { type: string } }
+        - { name: itemId, in: query, schema: { type: string, format: uuid } }
+        - { name: lotNo, in: query, schema: { type: string } }
+        - { name: availableOnly, in: query, schema: { type: boolean, default: false } }
+      responses:
+        "200":
+          description: 재고잔량 목록
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/StockBalance" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /stock/snapshot:
+    get:
+      tags: [Stock]
+      operationId: getStockSnapshot
+      parameters:
+        - { name: warehouseCode, in: query, schema: { type: string } }
+        - { name: itemId, in: query, schema: { type: string, format: uuid } }
+        - { name: asOf, in: query, schema: { type: string, format: date-time } }
+      responses:
+        "200":
+          description: PP/MRP·ERP 소비용 재고 Snapshot
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StockSnapshot" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /goods-receipts:
+    post:
+      tags: [Inbound]
+      operationId: createGoodsReceipt
+      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GoodsReceiptCreate" }
+      responses:
+        "201":
+          description: DRAFT 입고 생성
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GoodsReceipt" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /goods-receipts/{id}:
+    get:
+      tags: [Inbound]
+      operationId: getGoodsReceipt
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses:
+        "200":
+          description: 입고 조회
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GoodsReceipt" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /goods-receipts/{id}/confirm:
+    post:
+      tags: [Inbound]
+      operationId: confirmGoodsReceipt
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+      responses:
+        "200":
+          description: 입고 확정
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GoodsReceipt" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /outbound-orders:
+    get:
+      tags: [Outbound]
+      operationId: listOutboundOrders
+      parameters:
+        - { name: status, in: query, schema: { $ref: "#/components/schemas/OutboundStatus" } }
+        - { name: shipmentInstructionNo, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: 출고실행 목록
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/OutboundOrder" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /outbound-orders/{id}:
+    get:
+      tags: [Outbound]
+      operationId: getOutboundOrder
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses:
+        "200":
+          description: 출고실행 조회
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OutboundOrder" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /outbound-orders/{id}/allocate:
+    post:
+      tags: [Outbound]
+      operationId: allocateOutboundOrder
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AllocationRequest" }
+      responses:
+        "200":
+          description: 전체 또는 부분 할당 결과
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OutboundOrder" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /outbound-orders/{id}/picks:
+    post:
+      tags: [Outbound]
+      operationId: confirmPick
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PickConfirm" }
+      responses:
+        "200":
+          description: Picking 확인
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OutboundOrder" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /outbound-orders/{id}/goods-issues:
+    post:
+      tags: [Outbound]
+      operationId: confirmGoodsIssue
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GoodsIssueConfirm" }
+      responses:
+        "200":
+          description: 전체 또는 부분 출고 확정
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OutboundOrder" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /adjustments:
+    post:
+      tags: [InventoryControl]
+      operationId: createStockAdjustment
+      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/StockAdjustmentCreate" }
+      responses:
+        "201":
+          description: 승인된 재고조정 기록
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StockAdjustment" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /cycle-counts:
+    post:
+      tags: [InventoryControl]
+      operationId: createCycleCount
+      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CycleCountCreate" }
+      responses:
+        "201":
+          description: 실사결과 생성
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CycleCount" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /cycle-counts/{id}/approve:
+    post:
+      tags: [InventoryControl]
+      operationId: approveCycleCount
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+      responses:
+        "200":
+          description: 실사 승인과 Adjustment 반영
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CycleCount" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        default: { $ref: "#/components/responses/Error" }
+
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema: { type: string, minLength: 8, maxLength: 128 }
+  responses:
+    Error:
+      description: RFC 9457 오류
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    Conflict:
+      description: 상태전이·재고경쟁·중복 충돌
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+  schemas:
+    Problem:
+      type: object
+      required: [type, title, status]
+      properties:
+        type: { type: string, format: uri-reference }
+        title: { type: string }
+        status: { type: integer, minimum: 400, maximum: 599 }
+        detail: { type: string }
+        instance: { type: string, format: uri-reference }
+        traceId: { type: string }
+    WarehouseStatus:
+      type: string
+      enum: [ACTIVE, INACTIVE]
+    LocationStatus:
+      type: string
+      enum: [AVAILABLE, HOLD, BLOCKED]
+    LocationType:
+      type: string
+      enum: [RECEIVING, STORAGE, STAGING, SHIPPING, QUARANTINE]
+    WarehouseCreate:
+      type: object
+      required: [warehouseCode, warehouseName, companyCode]
+      properties:
+        warehouseCode: { type: string, maxLength: 30 }
+        warehouseName: { type: string, maxLength: 120 }
+        companyCode: { type: string, maxLength: 10 }
+    Warehouse:
+      allOf:
+        - { $ref: "#/components/schemas/WarehouseCreate" }
+        - type: object
+          required: [id, status]
+          properties:
+            id: { type: string, format: uuid }
+            status: { $ref: "#/components/schemas/WarehouseStatus" }
+    LocationCreate:
+      type: object
+      required: [warehouseCode, locationCode, locationType]
+      properties:
+        warehouseCode: { type: string, maxLength: 30 }
+        locationCode: { type: string, maxLength: 50 }
+        locationType: { $ref: "#/components/schemas/LocationType" }
+    Location:
+      allOf:
+        - { $ref: "#/components/schemas/LocationCreate" }
+        - type: object
+          required: [id, status]
+          properties:
+            id: { type: string, format: uuid }
+            status: { $ref: "#/components/schemas/LocationStatus" }
+    Quantity:
+      type: string
+      pattern: "^[0-9]+(\\.[0-9]+)?$"
+    SignedQuantity:
+      type: string
+      pattern: "^-?[0-9]+(\\.[0-9]+)?$"
+    StockBalance:
+      type: object
+      required: [warehouseCode, locationCode, itemId, uom, onHand, allocated, hold, available, updatedAt]
+      properties:
+        warehouseCode: { type: string }
+        locationCode: { type: string }
+        itemId: { type: string, format: uuid }
+        lotNo: { type: string }
+        uom: { type: string }
+        onHand: { $ref: "#/components/schemas/Quantity" }
+        allocated: { $ref: "#/components/schemas/Quantity" }
+        hold: { $ref: "#/components/schemas/Quantity" }
+        available: { $ref: "#/components/schemas/Quantity" }
+        updatedAt: { type: string, format: date-time }
+    StockSnapshot:
+      type: object
+      required: [snapshotAt, items]
+      properties:
+        snapshotAt: { type: string, format: date-time }
+        traceId: { type: string }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/StockBalance" }
+    GoodsReceiptLine:
+      type: object
+      required: [lineId, itemId, locationCode, quantity, uom]
+      properties:
+        lineId: { type: string, format: uuid }
+        itemId: { type: string, format: uuid }
+        locationCode: { type: string }
+        quantity: { $ref: "#/components/schemas/Quantity" }
+        uom: { type: string }
+        lotNo: { type: string }
+        serialNos:
+          type: array
+          uniqueItems: true
+          items: { type: string }
+    GoodsReceiptCreate:
+      type: object
+      required: [warehouseCode, referenceType, referenceNo, lines]
+      properties:
+        warehouseCode: { type: string }
+        referenceType: { type: string, enum: [PURCHASE_ORDER, PRODUCTION_RECEIPT, RETURN, MANUAL] }
+        referenceNo: { type: string }
+        lines:
+          type: array
+          minItems: 1
+          items: { $ref: "#/components/schemas/GoodsReceiptLine" }
+    GoodsReceipt:
+      allOf:
+        - { $ref: "#/components/schemas/GoodsReceiptCreate" }
+        - type: object
+          required: [id, receiptNo, status, createdAt]
+          properties:
+            id: { type: string, format: uuid }
+            receiptNo: { type: string }
+            status: { type: string, enum: [DRAFT, CONFIRMED, CANCELLED] }
+            createdAt: { type: string, format: date-time }
+            confirmedAt: { type: string, format: date-time }
+    OutboundStatus:
+      type: string
+      enum: [RECEIVED, ALLOCATED, PARTIALLY_ALLOCATED, PICKING, READY, PARTIALLY_ISSUED, ISSUED, CANCELLED]
+    OutboundLine:
+      type: object
+      required: [lineId, itemId, instructedQty, allocatedQty, pickedQty, issuedQty, uom]
+      properties:
+        lineId: { type: string, format: uuid }
+        itemId: { type: string, format: uuid }
+        instructedQty: { $ref: "#/components/schemas/Quantity" }
+        allocatedQty: { $ref: "#/components/schemas/Quantity" }
+        pickedQty: { $ref: "#/components/schemas/Quantity" }
+        issuedQty: { $ref: "#/components/schemas/Quantity" }
+        uom: { type: string }
+    OutboundOrder:
+      type: object
+      required: [id, shipmentInstructionId, shipmentInstructionNo, version, warehouseCode, status, lines]
+      properties:
+        id: { type: string, format: uuid }
+        shipmentInstructionId: { type: string, format: uuid }
+        shipmentInstructionNo: { type: string }
+        version: { type: integer, minimum: 1 }
+        warehouseCode: { type: string }
+        status: { $ref: "#/components/schemas/OutboundStatus" }
+        lines:
+          type: array
+          items: { $ref: "#/components/schemas/OutboundLine" }
+    AllocationRequest:
+      type: object
+      properties:
+        allowPartial: { type: boolean, default: true }
+    PickLine:
+      type: object
+      required: [outboundLineId, locationCode, quantity]
+      properties:
+        outboundLineId: { type: string, format: uuid }
+        locationCode: { type: string }
+        lotNo: { type: string }
+        serialNos:
+          type: array
+          uniqueItems: true
+          items: { type: string }
+        quantity: { $ref: "#/components/schemas/Quantity" }
+    PickConfirm:
+      type: object
+      required: [lines]
+      properties:
+        lines:
+          type: array
+          minItems: 1
+          items: { $ref: "#/components/schemas/PickLine" }
+    GoodsIssueConfirm:
+      type: object
+      required: [lines]
+      properties:
+        lines:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [outboundLineId, quantity]
+            properties:
+              outboundLineId: { type: string, format: uuid }
+              quantity: { $ref: "#/components/schemas/Quantity" }
+    StockAdjustmentCreate:
+      type: object
+      required: [warehouseCode, locationCode, itemId, delta, uom, reason]
+      properties:
+        warehouseCode: { type: string }
+        locationCode: { type: string }
+        itemId: { type: string, format: uuid }
+        lotNo: { type: string }
+        delta: { $ref: "#/components/schemas/SignedQuantity" }
+        uom: { type: string }
+        reason: { type: string, minLength: 3, maxLength: 500 }
+        cycleCountId: { type: string, format: uuid }
+    StockAdjustment:
+      allOf:
+        - { $ref: "#/components/schemas/StockAdjustmentCreate" }
+        - type: object
+          required: [id, qtyBefore, qtyAfter, approvedBy, postedAt]
+          properties:
+            id: { type: string, format: uuid }
+            qtyBefore: { $ref: "#/components/schemas/Quantity" }
+            qtyAfter: { $ref: "#/components/schemas/Quantity" }
+            approvedBy: { type: string, format: uuid }
+            postedAt: { type: string, format: date-time }
+    CycleCountCreate:
+      type: object
+      required: [warehouseCode, locationCode, countedAt, lines]
+      properties:
+        warehouseCode: { type: string }
+        locationCode: { type: string }
+        countedAt: { type: string, format: date-time }
+        lines:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [itemId, countedQty, uom]
+            properties:
+              itemId: { type: string, format: uuid }
+              lotNo: { type: string }
+              countedQty: { $ref: "#/components/schemas/Quantity" }
+              uom: { type: string }
+    CycleCount:
+      allOf:
+        - { $ref: "#/components/schemas/CycleCountCreate" }
+        - type: object
+          required: [id, status]
+          properties:
+            id: { type: string, format: uuid }
+            status: { type: string, enum: [PLANNED, COUNTED, APPROVED, POSTED, CANCELLED] }
