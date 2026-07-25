@@ -144,3 +144,9 @@ Unified Portal Shell을 대체하지 않는 개발 테스트 화면으로 한정
 8. 과출고·미Picking 출고 방지와 기존 전량출고 계약은 유지한다.
 
 2026-07-18 G3-5 부분출고 E2E를 완료했다. READY 전용 Goods Issue Guard가 후속 출고를 막는 문제를 테스트로 재현하고 PARTIALLY_ISSUED의 Picking 잔량 출고만 최소 가산했다. 1차 4 EA 후 양측 PARTIALLY_ISSUED·Back Order 6·Due 4000, 2차 6 EA 후 ISSUED·잔량 0·Due 6000을 확인했으며 Invoice 합계는 10000이다. 상세 증적은 `g3-partial-shipment-backorder-evidence.md`에 기록한다.
+
+## 2026-07-25 R-4-1 ERP 매입 계상 요건 회신 계획
+
+1. 기존 P-2 입고 회신 계약과 21 대장의 C2 단절점을 대조한다. 검증은 ERP PO Line 상관키와 WMS 입고 원장이 구분되는 것으로 한다.
+2. 실물 입고, 회계재고·GRNI, 공급사 Invoice·AP 확정의 경계를 명시한다. 검증은 실물 입고 Event만으로 AP를 확정하지 않는 것으로 한다.
+3. P2 이월·중앙 계약 승인·WMS 데이터 확장 전제와 함께 Context Notes에 회신한다. 검증은 Event Catalog와 WMS 제품 코드 변경이 없는 것으로 한다.

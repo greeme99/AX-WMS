@@ -28,3 +28,14 @@
 - **착수 조건.** `R-1 완료 → R-2 완료 → Claude의 apps/archive 가동 통지 → R-6`. **지금 착수하지 않는다.** 아카이브 앱이 뜨기 전에 배선만 하면 실패 로그만 쌓인다.
 - **제외.** `crm.interaction.recorded` 등 개인정보 포함 이벤트는 개인정보 정책 승인 전까지 배선에서 제외한다(26 §9-3).
 - **발행 재개 시점.** 발행 보류 이벤트의 재개는 **각 도메인 G1 DDL 적용 시점**이다(ADR-024 A-4). 아카이브가 생겨도 지금 발행을 켜지 않는다.
+
+## 2026-07-25 Claude 요청 24호 R-4-1 회신
+
+| 요청 | 상태 | 내용 |
+|---|---|---|
+| `com.ax.wms.goods-receipt.recorded.v1` ERP 매입 계상 요건 | 완료 | 기존 `p2-procure-to-pay-goods-receipt-contract-review.md`를 기준으로 요건을 재확인했다. C2 최소 계약은 `refType=PURCHASE_ORDER`, `refId=ERP purchaseOrderLineId`, `refDoc=poNo`, WMS Outbox Event ID Inbox 멱등이다. |
+| 회계 처리 경계 | P2 이월 | ERP는 실물 입고를 회계재고·GRNI 근거로 반영한다. 공급사 Invoice와 AP 확정은 별도 3-way match 후 처리하며, 입고 Event 수신만으로 AP를 확정하지 않는다. |
+| 구현 선행 | 보류 | WMS 입고 DTO·DB에 ERP PO Line ID가 없고 현재 `refDoc`은 WMS 입고번호다. 중앙 Payload의 가산 확장, PO Projection·상관 필드, 취소·반품·수량정정 Event와 품질보류 회계 시점 승인 후 P2에서 구현한다. |
+
+- 기존 Event 타입 재사용이 타당하며, 중앙 Catalog 변경과 WMS 제품 코드는 수행하지 않았다.
+- Event Archive는 이 ERP 소비자 계약을 대체하지 않으며 P-B9상 소비자로 집계하지 않는다.

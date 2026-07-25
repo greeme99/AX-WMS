@@ -169,3 +169,9 @@
 - [x] P-2 Procure-to-Pay 입고 회신 계약 검토.
 - [ ] C-1 MDM 내부 API 위임 Adapter는 중앙 API·멱등·재처리 계약 승인 후 구현.
 - [ ] WMS 품질처분 실행 Event는 QMS G1 연동 시점까지 보류.
+
+## 2026-07-25 R-4-1 ERP 매입 계상 요건 회신
+
+- [x] 기존 P-2 입고 회신 계약과 C2 단절점 대조.
+- [x] PO Line 상관키·GRNI·3-way match 경계와 P2 이월 조건 회신.
+- [x] 중앙 Catalog·WMS 제품 코드 무변경 확인.
