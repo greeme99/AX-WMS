@@ -400,3 +400,9 @@ P-1 지견 회신이 이 단계의 신뢰성 검증에 직접 쓰인다. 짧아�
 - HTTP 503 Archive 실패 뒤 상태 갱신이 없고, 후속 200에서 `archivedAt`만 갱신하는 회귀 테스트를 추가했다. `publishedAt`·`attempts`는 Archive 코드에 없다.
 - Prisma validate와 WMS build·테스트 24건이 통과했다. 기존 Decimal 테스트의 ESM 디렉터리 import 오류는 생성된 `index.js`를 명시하도록 최소 수정해 해결했다.
 - 운영 OIDC Archive 호출에 필요한 WMS 서비스 계정 기준선은 미확정이다. `ARCHIVE_URL` production 필수 검증은 구현했으나, 실제 운영 활성화는 IAM 계약 후로 보류한다.
+
+## 2026-07-26 R-6 WMS 서비스계정 런타임 검증
+
+- Claude의 `svc-event-archive` 기준선에 맞춰 `ARCHIVE_TOKEN_URL`·`ARCHIVE_CLIENT_ID`·`ARCHIVE_CLIENT_SECRET` client_credentials와 exp-30s 캐시를 적용했다. 정적 Bearer·사용자 토큰은 저장하지 않는다.
+- WMS 업무 API로 입고를 확정한 Event `019f9ec7-aa98-76c8-825f-f82f7091f5cb`가 `wms.outbox`와 `archive.event_log`에서 같은 event_id·type으로 조인됐다. `archived_at`은 채워지고 `archivePending=0`이다.
+- 업무 `published_at`은 `OUTBOX_TRANSPORT=log`의 pending 상태로 남았다. 보관이 업무 소비·업무 전달 실적으로 처리되지 않았음을 확인했다.
