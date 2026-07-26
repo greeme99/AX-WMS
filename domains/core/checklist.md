@@ -175,3 +175,11 @@
 - [x] 기존 P-2 입고 회신 계약과 C2 단절점 대조.
 - [x] PO Line 상관키·GRNI·3-way match 경계와 P2 이월 조건 회신.
 - [x] 중앙 Catalog·WMS 제품 코드 무변경 확인.
+
+## 2026-07-26 R-6 Event Archive WMS 배선
+
+- [x] Outbox `archived_at` DDL·Prisma 모델 정합화.
+- [x] 업무 릴레이와 독립된 Archive 재시도 배치 구현.
+- [x] 실패가 업무 전달 상태와 attempts를 오염시키지 않는 테스트.
+- [x] 설정·Readiness·Prisma·타입검사·빌드 검증.
+- [x] P-B9 비소비자 원칙을 유지한 Context Notes 기록.

@@ -150,3 +150,10 @@ Unified Portal Shell을 대체하지 않는 개발 테스트 화면으로 한정
 1. 기존 P-2 입고 회신 계약과 21 대장의 C2 단절점을 대조한다. 검증은 ERP PO Line 상관키와 WMS 입고 원장이 구분되는 것으로 한다.
 2. 실물 입고, 회계재고·GRNI, 공급사 Invoice·AP 확정의 경계를 명시한다. 검증은 실물 입고 Event만으로 AP를 확정하지 않는 것으로 한다.
 3. P2 이월·중앙 계약 승인·WMS 데이터 확장 전제와 함께 Context Notes에 회신한다. 검증은 Event Catalog와 WMS 제품 코드 변경이 없는 것으로 한다.
+
+## 2026-07-26 R-6 Event Archive WMS 배선 계획
+
+1. `wms.outbox`에 `archived_at`과 조회 인덱스를 추가하고 Prisma 모델을 정합화한다. 검증은 Prisma validate와 SQL 멱등성으로 한다.
+2. 기존 Goods Issue 업무 릴레이와 분리된 아카이브 배치를 구성한다. 검증은 Archive 실패가 `published_at`·`attempts`를 바꾸지 않는 것으로 한다.
+3. `ARCHIVE_URL` 기동 검증과 Readiness 관측값을 추가한다. 검증은 production URL 누락 거부와 아카이브 적체 노출로 한다.
+4. 회귀 테스트·타입검사·빌드를 실행하고, P-B9상 Archive를 소비자로 기록하지 않는다.

@@ -387,3 +387,16 @@ P-1 지견 회신이 이 단계의 신뢰성 검증에 직접 쓰인다. 짧아�
 - P-2는 `p2-procure-to-pay-goods-receipt-contract-review.md`에 작성했다. 기존 `com.ax.wms.goods-receipt.recorded.v1`과 C1의 상관 패턴을 재사용하고 `refType=PURCHASE_ORDER`, `refId=purchaseOrderLineId`를 선택 필드로 가산하는 안을 제안했다.
 - 현재 WMS 입고 DTO·DB에는 ERP PO Line ID가 없고 Payload `refDoc`은 WMS 입고번호이므로 구현 전 중앙 계약 승인과 상관 필드 설계가 필요하다. 공급사 Invoice·AP 확정은 실물 입고 Event만으로 수행하지 않고 별도 3-way match로 분리하도록 권고했다.
 - C-1의 직접 `com.ax.mdm.*` 발행 제거는 완료됐지만 MDM 내부 API Adapter는 중앙 UUID·멱등·재처리 계약이 없어 미구현 상태다. 직접 HTTP 호출을 PLM Revision 트랜잭션 안에 넣는 방식에는 이견이 있으며, 승인된 Integration Command Outbox 방식으로 후속 연결해야 한다.
+
+## 2026-07-26 R-6 Event Archive WMS 착수
+
+- 문서 26 §3.1·§5를 기준선으로 사용한다. Archive는 P-B9상 소비자가 아니며, WMS 소비자·부채 판정과 무관하다.
+- 기존 Goods Issue ERP 전달은 업무 릴레이로 유지한다. Archive는 별도 배치와 `archived_at`만 사용하고, 실패가 `published_at` 또는 `attempts`를 변경하지 않아야 한다.
+- Archive 수집 API는 dev `AUTH_MODE=dual`에서 무토큰을 허용한다. WMS 전용 서비스 계정의 IAM 계약은 아직 확정되지 않았으므로 PLM 전용 `svc-plm-relay`를 재사용하지 않는다.
+
+## 2026-07-26 R-6 Event Archive WMS 정적 검증
+
+- `006_event_archive.sql`과 WMS Prisma Outbox `archivedAt`을 추가했다. Archive 배치는 기존 `flushBatch`와 분리되어 `archived_at`만 갱신한다.
+- HTTP 503 Archive 실패 뒤 상태 갱신이 없고, 후속 200에서 `archivedAt`만 갱신하는 회귀 테스트를 추가했다. `publishedAt`·`attempts`는 Archive 코드에 없다.
+- Prisma validate와 WMS build·테스트 24건이 통과했다. 기존 Decimal 테스트의 ESM 디렉터리 import 오류는 생성된 `index.js`를 명시하도록 최소 수정해 해결했다.
+- 운영 OIDC Archive 호출에 필요한 WMS 서비스 계정 기준선은 미확정이다. `ARCHIVE_URL` production 필수 검증은 구현했으나, 실제 운영 활성화는 IAM 계약 후로 보류한다.
