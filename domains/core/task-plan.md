@@ -165,3 +165,8 @@ Unified Portal Shell을 대체하지 않는 개발 테스트 화면으로 한정
 3. Warehouse·Location·실물재고 조회, 기존 재고 차원의 입고 생성·확정, ERP가 생성한 OutboundOrder의 할당·Picking·Goods Issue를 제공한다.
 4. ERP 출하지시와 MDM 품목 Event를 화면에서 직접 만들지 않는다. 외부 원본은 기존 승인 Consumer가 만든 Projection만 조회·실행한다.
 5. PLM Web과 같은 Next 16.2.10·React 19.2.4·Tailwind 4를 사용한다. TypeScript 검사·프로덕션 빌드·로컬 Web과 프록시 응답을 검증한다.
+
+## 2026-07-29 MES 룩앤필 정렬 계획
+
+1. 제공된 MES 화면을 기준으로 2단 네이비 헤더, 좌측 WMS 메뉴, 밝은 업무 캔버스와 상태 KPI 카드를 적용한다. 검증은 재고·입고·출고 API 호출과 토큰 보관이 변하지 않는 것으로 한다.
+2. 플랫폼 공용 패키지 없이 WMS Web 컴포넌트와 CSS만 수정한다. 검증은 TypeScript strict·Next.js build·로컬 화면 확인으로 한다.
