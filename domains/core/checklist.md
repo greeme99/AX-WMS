@@ -183,3 +183,11 @@
 - [x] 실패가 업무 전달 상태와 attempts를 오염시키지 않는 테스트.
 - [x] 설정·Readiness·Prisma·타입검사·빌드 검증.
 - [x] P-B9 비소비자 원칙을 유지한 Context Notes 기록.
+
+## 2026-07-29 WMS Web Workbench
+
+- [x] `apps/wms-web` Next.js 앱과 WMS API 동일 출처 프록시를 만든다.
+- [x] Warehouse·Location·재고 조회와 기존 재고 차원의 입고 확정 화면을 구현한다.
+- [x] ERP OutboundOrder의 할당·Picking·Goods Issue 실행 화면을 구현한다.
+- [x] 타입 검사·프로덕션 빌드·로컬 Web 및 프록시 응답을 확인한다.
+- [ ] 변경 사항을 논리 단위 커밋으로 남긴다.

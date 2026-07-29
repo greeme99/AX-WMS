@@ -406,3 +406,14 @@ P-1 지견 회신이 이 단계의 신뢰성 검증에 직접 쓰인다. 짧아�
 - Claude의 `svc-event-archive` 기준선에 맞춰 `ARCHIVE_TOKEN_URL`·`ARCHIVE_CLIENT_ID`·`ARCHIVE_CLIENT_SECRET` client_credentials와 exp-30s 캐시를 적용했다. 정적 Bearer·사용자 토큰은 저장하지 않는다.
 - WMS 업무 API로 입고를 확정한 Event `019f9ec7-aa98-76c8-825f-f82f7091f5cb`가 `wms.outbox`와 `archive.event_log`에서 같은 event_id·type으로 조인됐다. `archived_at`은 채워지고 `archivePending=0`이다.
 - 업무 `published_at`은 `OUTBOX_TRANSPORT=log`의 pending 상태로 남았다. 보관이 업무 소비·업무 전달 실적으로 처리되지 않았음을 확인했다.
+
+## 2026-07-29 WMS Web Workbench 착수
+
+- 사용자 승인으로 WMS Web을 별도 작업으로 착수한다. 기존 `preview.controller.ts`는 개발 테스트 하네스로 유지하고 수정하지 않는다.
+- 범위는 WMS API의 Warehouse·Location·Stock 조회, 기존 재고 차원에 대한 Goods Receipt, ERP가 만든 OutboundOrder의 할당·Picking·Goods Issue다.
+- ERP 출하지시 및 MDM 품목 Event의 직접 생성은 제외한다. Web은 WMS의 승인된 Consumer Projection을 실행할 뿐 원천 도메인을 우회하지 않는다.
+- WMS API가 CORS를 열지 않으므로 Next.js 서버 측 고정 업스트림 프록시를 둔다. Access Token은 브라우저 세션에만 두며 비밀·암호·토큰을 코드나 문서에 기록하지 않는다.
+- 중앙 버전 고정 부재에 따라 PLM Web과 동일한 Next 16.2.10·React 19.2.4·Tailwind 4를 사용한다. 개발 포트는 API 4030과 구분되는 3002로 둔다.
+- 구현: `apps/wms-web`에 재고·입고·출고 Workbench와 `/api/wms/[...path]` 고정 업스트림 프록시를 추가했다. 프록시는 Authorization·Idempotency-Key·X-Trace-Id만 전달한다.
+- 검증: `pnpm --filter @ax/wms-web typecheck`, `pnpm --filter @ax/wms-web build`가 통과했다. `http://127.0.0.1:3002/`과 `/api/wms/health`는 200이다.
+- 런타임: 최종 프로덕션 빌드를 포트 3002에서 실행했다. 확인 당시 기존 WMS 개발 런타임은 dual 인증이므로 토큰 없는 `/api/wms/stock`도 200이었다. Web은 OIDC 전환 시 Bearer를 그대로 전달한다.

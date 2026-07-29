@@ -157,3 +157,11 @@ Unified Portal Shell을 대체하지 않는 개발 테스트 화면으로 한정
 2. 기존 Goods Issue 업무 릴레이와 분리된 아카이브 배치를 구성한다. 검증은 Archive 실패가 `published_at`·`attempts`를 바꾸지 않는 것으로 한다.
 3. `ARCHIVE_URL` 기동 검증과 Readiness 관측값을 추가한다. 검증은 production URL 누락 거부와 아카이브 적체 노출로 한다.
 4. 회귀 테스트·타입검사·빌드를 실행하고, P-B9상 Archive를 소비자로 기록하지 않는다.
+
+## 2026-07-29 WMS Web Workbench 계획
+
+1. `apps/wms-web`에 WMS API 4030을 사용하는 독립 Next.js Workbench를 신설한다. 기존 NestJS 개발 미리보기와 WMS 도메인 API는 변경하지 않는다.
+2. Next.js 동일 출처 프록시를 통해 고정된 WMS API만 호출한다. Bearer 토큰은 브라우저 `sessionStorage`에만 보관하고 서버·저장소에 비밀을 두지 않는다.
+3. Warehouse·Location·실물재고 조회, 기존 재고 차원의 입고 생성·확정, ERP가 생성한 OutboundOrder의 할당·Picking·Goods Issue를 제공한다.
+4. ERP 출하지시와 MDM 품목 Event를 화면에서 직접 만들지 않는다. 외부 원본은 기존 승인 Consumer가 만든 Projection만 조회·실행한다.
+5. PLM Web과 같은 Next 16.2.10·React 19.2.4·Tailwind 4를 사용한다. TypeScript 검사·프로덕션 빌드·로컬 Web과 프록시 응답을 검증한다.
