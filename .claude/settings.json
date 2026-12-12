@@ -26,5 +26,34 @@
         ]
       }
     ]
+  },
+  "enabledPlugins": {
+    "superpowers@synced": false,
+    "bio-research@synced": false,
+    "sales@synced": false,
+    "legal@synced": false,
+    "finance@synced": false,
+    "marketing@synced": false,
+    "human-resources@synced": false,
+    "customer-support@synced": false,
+    "small-business@synced": false,
+    "wix@synced": false,
+    "canva@synced": false,
+    "datarobot-agent-skills@synced": false,
+    "airtable@synced": false,
+    "brightdata-plugin@synced": false,
+    "analytics-skills@synced": false,
+    "slack-by-salesforce@synced": false,
+    "cowork-plugin-management@synced": false,
+    "pdf-viewer@synced": false
+  },
+  "skillOverrides": {
+    "kpc-practical-evaluator": "off",
+    "weekly-innovation-report": "off",
+    "excel-vba-macro-builder": "off",
+    "jimchim-creator": "off"
+  },
+  "env": {
+    "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "80"
   }
 }
