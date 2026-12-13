@@ -1,0 +1,22 @@
+@import "tailwindcss";
+
+:root {
+  --wms-bg: #f4f6fb;
+  --wms-card: #ffffff;
+  --wms-text: #111827;
+  --wms-muted: #6b7280;
+  --wms-border: #e5e7eb;
+}
+
+html.ax-dark {
+  --wms-bg: #0f172a;
+  --wms-card: #1e293b;
+  --wms-text: #f1f5f9;
+  --wms-muted: #94a3b8;
+  --wms-border: #334155;
+}
+
+body {
+  background: var(--wms-bg);
+  color: var(--wms-text);
+}

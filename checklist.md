@@ -29,10 +29,10 @@
 ## C. Phase별 개발 마일스톤
 
 ### P0. Cargo Workspace 및 기반 구축
-- [ ] `AX-WMS/services/` Cargo Workspace(`wms-core`, `wms-master-sync`, `wms-domain`, `wms-label`, `ax-wms-api`, `ax-wms-worker`) 초기화
-- [ ] 기존 17개 테이블 SQLx 베이스라인 마이그레이션 및 DB CHECK(음수재고 금지) 적용
-- [ ] `wms-core` Keycloak JWKS·`wms:*` RBAC·`company_code`·RFC 9457·`Idempotency-Key` 구현
-- [ ] `apps/wms-web` Next.js LTS(`output: 'standalone'`) 데스크톱 셸 및 `/pda/*` 경량 레이아웃 골격 구축
+- [x] `AX-WMS/services/` Cargo Workspace(`wms-core`, `wms-master-sync`, `wms-domain`, `wms-label`, `ax-wms-api`, `ax-wms-worker`) 초기화
+- [x] 기존 17개 테이블 SQLx 베이스라인 마이그레이션 및 DB CHECK(음수재고 금지) 적용
+- [x] `wms-core` Keycloak JWKS·`wms:*` RBAC·`company_code`·RFC 9457·`Idempotency-Key` 구현
+- [x] `apps/wms-web` Next.js LTS(`output: 'standalone'`) 데스크톱 셸 및 `/pda/*` 경량 레이아웃 골격 구축
 
 ### P1. 기존 G1~G3 핵심 기능 Rust 1:1 이식 및 동시성 검증
 - [ ] `wms-master-sync` MDM 품목 Projection(4대 불변식) 및 창고·로케이션 SSOT API 구현

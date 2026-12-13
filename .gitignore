@@ -22,3 +22,6 @@ venv/
 tmp/
 .DS_Store
 .idea/
+
+# --- Rust Cargo Workspace ---
+target/

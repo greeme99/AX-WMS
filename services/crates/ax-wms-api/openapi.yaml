@@ -1,0 +1,40 @@
+openapi: 3.1.0
+info:
+  title: AX-WMS API (Rust & Crate Hybrid Edition)
+  version: 1.0.0-p0
+  description: >
+    글로벌 12개 거점 제조·유통 통합 AX-WMS 계약.
+    기존 domains/core/contracts/openapi.yaml 승계 + Wave/STO/라벨/PDA 경량 API 확장.
+servers:
+  - url: http://127.0.0.1:4030
+paths:
+  /api/v1/health/ready:
+    get:
+      summary: 서비스 및 PostgreSQL(axedp.wms) 준비 상태 확인
+      responses:
+        "200":
+          description: 정상 응답
+  /api/v1/pda/ping:
+    get:
+      summary: 산업용 PDA 경량 연결 확인
+      responses:
+        "200":
+          description: 정상 응답
+  /api/v1/labels/zpl:
+    post:
+      summary: 삼성·LG 표준 납품 ZPL 라벨 생성 미리보기
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: ZPL 라벨 문자열 반환
+        "401":
+          description: 인증 실패 (RFC 9457)
+        "403":
+          description: 권한 부족 (wms:operator 이상 필요)
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
