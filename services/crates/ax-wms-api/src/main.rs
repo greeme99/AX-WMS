@@ -1,5 +1,8 @@
 // AX-WMS REST API 및 PDA 경량 스캔 서버 엔트리포인트 (`:4030`, Axum 0.7 + SQLx 0.8).
 
+mod handlers;
+mod state;
+
 use axum::extract::State;
 use axum::http::{HeaderMap, HeaderValue, Method};
 use axum::routing::{get, post};
@@ -7,7 +10,7 @@ use axum::{Json, Router};
 use chrono::Utc;
 use serde::Serialize;
 use sqlx::postgres::PgPoolOptions;
-use sqlx::PgPool;
+use state::AppState;
 use std::env;
 use std::net::SocketAddr;
 use tower_http::cors::{AllowOrigin, CorsLayer};
@@ -17,12 +20,6 @@ use wms_core::auth::{JwtVerifier, OidcConfig, WmsRole};
 use wms_core::problem::ProblemDetails;
 use wms_core::ApiResponse;
 use wms_label::{render_zpl_label, ShippingLabelInput};
-
-#[derive(Clone)]
-struct AppState {
-    pool: Option<PgPool>,
-    verifier: JwtVerifier,
-}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -69,10 +66,7 @@ async fn preview_zpl_label(
     headers: HeaderMap,
     Json(input): Json<ShippingLabelInput>,
 ) -> Result<Json<ApiResponse<LabelPreviewResponse>>, ProblemDetails> {
-    let auth_header = headers.get("authorization").and_then(|v| v.to_str().ok());
-    let ctx = state.verifier.verify_bearer(auth_header).await?;
-    ctx.require_role(WmsRole::Operator, true)?;
-
+    state.authenticate(&headers, WmsRole::Operator, true).await?;
     let zpl = render_zpl_label(&input);
     Ok(Json(ApiResponse::ok(LabelPreviewResponse {
         format: "ZPL",
@@ -117,6 +111,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let jwks_url = env::var("OIDC_JWKS_URL")
         .unwrap_or_else(|_| format!("{issuer}/protocol/openid-connect/certs"));
     let audience = env::var("OIDC_AUDIENCE").ok();
+    let internal_event_secret = env::var("INTERNAL_EVENT_SECRET")
+        .unwrap_or_else(|_| "ax-internal-dev-secret".to_string());
 
     let verifier = JwtVerifier::new(OidcConfig {
         issuer,
@@ -135,12 +131,98 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         _ => None,
     };
 
-    let state = AppState { pool, verifier };
+    let state = AppState {
+        pool,
+        verifier,
+        internal_event_secret,
+    };
 
     let app = Router::new()
+        // Health & PDA
+        .route("/api/v1/health", get(health_ready))
+        .route("/api/v1/health/live", get(health_ready))
         .route("/api/v1/health/ready", get(health_ready))
         .route("/api/v1/pda/ping", get(pda_ping))
+        // 창고·로케이션 SSOT & 재고
+        .route(
+            "/api/v1/warehouses",
+            get(handlers::inventory::list_warehouses).post(handlers::inventory::create_warehouse),
+        )
+        .route(
+            "/api/v1/locations",
+            get(handlers::inventory::list_locations).post(handlers::inventory::create_location),
+        )
+        .route("/api/v1/stock", get(handlers::inventory::list_stock))
+        .route(
+            "/api/v1/stock/snapshot",
+            get(handlers::inventory::get_stock_snapshot),
+        )
+        // 입고
+        .route(
+            "/api/v1/goods-receipts",
+            post(handlers::inbound::create_goods_receipt),
+        )
+        .route(
+            "/api/v1/goods-receipts/:id",
+            get(handlers::inbound::get_goods_receipt),
+        )
+        .route(
+            "/api/v1/goods-receipts/:id/confirm",
+            post(handlers::inbound::confirm_goods_receipt),
+        )
+        // 출고 (O2C)
+        .route(
+            "/api/v1/outbound-orders",
+            get(handlers::outbound::list_outbound_orders),
+        )
+        .route(
+            "/api/v1/outbound-orders/:id",
+            get(handlers::outbound::get_outbound_order),
+        )
+        .route(
+            "/api/v1/outbound-orders/:id/allocate",
+            post(handlers::outbound::allocate_outbound_order),
+        )
+        .route(
+            "/api/v1/outbound-orders/:id/picks",
+            post(handlers::outbound::record_picks),
+        )
+        .route(
+            "/api/v1/outbound-orders/:id/goods-issues",
+            post(handlers::outbound::confirm_goods_issue),
+        )
+        // 실사·승인조정
+        .route(
+            "/api/v1/cycle-counts",
+            post(handlers::control::create_cycle_count),
+        )
+        .route(
+            "/api/v1/cycle-counts/:id/approve",
+            post(handlers::control::approve_cycle_count),
+        )
+        // 라벨
         .route("/api/v1/labels/zpl", post(preview_zpl_label))
+        // 내부 이벤트 수신 (X-Internal-Event-Secret 검증)
+        .route(
+            "/api/v1/internal/events/mdm-item-upserted",
+            post(handlers::events::mdm_item_upserted),
+        )
+        .route(
+            "/api/v1/internal/events/mdm-item-deactivated",
+            post(handlers::events::mdm_item_deactivated),
+        )
+        .route(
+            "/api/v1/internal/events/mdm-org-updated",
+            post(handlers::events::mdm_org_updated),
+        )
+        .route(
+            "/api/v1/internal/events/erp-shipment-instruction-issued",
+            post(handlers::events::erp_shipment_instruction_issued),
+        )
+        .route(
+            "/api/v1/internal/events/erp-shipment-instruction-cancelled",
+            post(handlers::events::erp_shipment_instruction_cancelled),
+        )
         .with_state(state)
         .layer(build_cors_layer())
         .layer(TraceLayer::new_for_http());

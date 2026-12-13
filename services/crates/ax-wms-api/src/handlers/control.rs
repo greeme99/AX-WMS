@@ -1,0 +1,291 @@
+// 재고실사(Cycle Count) 등록 및 wms:approver 승인조정 + Outbox stock.adjusted.v1 발행 핸들러.
+
+use crate::state::AppState;
+use axum::extract::{Path, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::Json;
+use chrono::Utc;
+use rust_decimal::Decimal;
+use serde::{Deserialize, Serialize};
+use sqlx::FromRow;
+use uuid::Uuid;
+use wms_core::auth::WmsRole;
+use wms_core::events::insert_outbox_tx;
+use wms_core::idempotency::record_audit_tx;
+use wms_core::problem::ProblemDetails;
+use wms_core::ApiResponse;
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CycleCountLineInput {
+    pub item_id: Uuid,
+    #[serde(default)]
+    pub lot_no: String,
+    pub uom: String,
+    pub counted_qty: Decimal,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateCycleCountRequest {
+    pub count_no: String,
+    pub warehouse_id: Uuid,
+    pub location_id: Uuid,
+    pub lines: Vec<CycleCountLineInput>,
+}
+
+#[derive(Debug, Serialize, FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct CycleCountRow {
+    pub id: Uuid,
+    pub count_no: String,
+    pub warehouse_id: Uuid,
+    pub location_id: Uuid,
+    pub company_code: String,
+    pub status: String,
+}
+
+pub async fn create_cycle_count(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<CreateCycleCountRequest>,
+) -> Result<(StatusCode, Json<ApiResponse<CycleCountRow>>), ProblemDetails> {
+    let ctx = state.authenticate(&headers, WmsRole::Operator, true).await?;
+    let pool = state.require_pool()?;
+
+    if req.lines.is_empty() {
+        return Err(ProblemDetails::bad_request("cycle count lines cannot be empty"));
+    }
+
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| ProblemDetails::internal("failed to start transaction"))?;
+
+    let id = Uuid::new_v4();
+    let row: CycleCountRow = sqlx::query_as(
+        "INSERT INTO wms.cycle_counts (id, count_no, warehouse_id, location_id, company_code, counted_at, created_by) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7) \
+         RETURNING id, count_no, warehouse_id, location_id, company_code, status",
+    )
+    .bind(id)
+    .bind(req.count_no.trim())
+    .bind(req.warehouse_id)
+    .bind(req.location_id)
+    .bind(&ctx.company_code)
+    .bind(Utc::now())
+    .bind(&ctx.sub)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(|_| ProblemDetails::conflict("count_no already exists"))?;
+
+    for line in &req.lines {
+        if line.counted_qty < Decimal::ZERO {
+            return Err(ProblemDetails::bad_request("counted_qty cannot be negative"));
+        }
+        let sys_qty: Decimal = sqlx::query_scalar(
+            "SELECT COALESCE(on_hand, 0) FROM wms.stock_balances \
+             WHERE warehouse_id = $1 AND location_id = $2 AND item_id = $3 AND lot_no = $4 AND uom = $5",
+        )
+        .bind(req.warehouse_id)
+        .bind(req.location_id)
+        .bind(line.item_id)
+        .bind(line.lot_no.trim())
+        .bind(line.uom.trim())
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|_| ProblemDetails::internal("failed to read system stock"))?
+        .unwrap_or(Decimal::ZERO);
+
+        sqlx::query(
+            "INSERT INTO wms.cycle_count_lines (id, cycle_count_id, item_id, lot_no, uom, system_qty, counted_qty) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(id)
+        .bind(line.item_id)
+        .bind(line.lot_no.trim())
+        .bind(line.uom.trim())
+        .bind(sys_qty)
+        .bind(line.counted_qty)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ProblemDetails::internal("failed to insert cycle count line"))?;
+    }
+
+    tx.commit()
+        .await
+        .map_err(|_| ProblemDetails::internal("failed to commit cycle count"))?;
+
+    Ok((StatusCode::CREATED, Json(ApiResponse::ok(row))))
+}
+
+/// 실사 승인 및 차이분 재고조정 확정 (`wms:approver` 이상 필수).
+pub async fn approve_cycle_count(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Result<Json<ApiResponse<CycleCountRow>>, ProblemDetails> {
+    let ctx = state.authenticate(&headers, WmsRole::Approver, true).await?;
+    let pool = state.require_pool()?;
+
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| ProblemDetails::internal("failed to start transaction"))?;
+
+    let cc: Option<CycleCountRow> = sqlx::query_as(
+        "SELECT id, count_no, warehouse_id, location_id, company_code, status \
+         FROM wms.cycle_counts WHERE id = $1 AND company_code = $2 FOR UPDATE",
+    )
+    .bind(id)
+    .bind(&ctx.company_code)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|_| ProblemDetails::internal("failed to lock cycle count"))?;
+
+    let cc = cc.ok_or_else(|| ProblemDetails::bad_request("cycle count not found"))?;
+    if cc.status == "POSTED" {
+        return Err(ProblemDetails::conflict("cycle count already approved and posted"));
+    }
+
+    let lines: Vec<(Uuid, String, String, Decimal, Decimal)> = sqlx::query_as(
+        "SELECT item_id, lot_no, uom, system_qty, counted_qty \
+         FROM wms.cycle_count_lines WHERE cycle_count_id = $1 ORDER BY item_id, lot_no",
+    )
+    .bind(id)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(|_| ProblemDetails::internal("failed to load cycle count lines"))?;
+
+    for (item_id, lot_no, uom, _sys_qty, counted_qty) in lines {
+        let cur: Option<(Uuid, Decimal, Decimal, Decimal, i32)> = sqlx::query_as(
+            "SELECT id, on_hand, allocated, hold, version FROM wms.stock_balances \
+             WHERE warehouse_id = $1 AND location_id = $2 AND item_id = $3 AND lot_no = $4 AND uom = $5 \
+             FOR UPDATE",
+        )
+        .bind(cc.warehouse_id)
+        .bind(cc.location_id)
+        .bind(item_id)
+        .bind(&lot_no)
+        .bind(&uom)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|_| ProblemDetails::internal("failed to lock stock balance"))?;
+
+        let (qty_before, allocated, hold) = match cur {
+            Some((_bid, on_hand, alloc, h, _v)) => (on_hand, alloc, h),
+            None => (Decimal::ZERO, Decimal::ZERO, Decimal::ZERO),
+        };
+        if counted_qty < allocated + hold {
+            return Err(ProblemDetails::unprocessable(
+                "counted quantity cannot be less than allocated + hold",
+            ));
+        }
+        let delta = counted_qty - qty_before;
+        if delta == Decimal::ZERO {
+            continue;
+        }
+
+        sqlx::query(
+            "INSERT INTO wms.stock_balances (id, warehouse_id, location_id, item_id, lot_no, uom, on_hand) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7) \
+             ON CONFLICT (warehouse_id, location_id, item_id, lot_no, uom) \
+             DO UPDATE SET on_hand = $7, version = wms.stock_balances.version + 1, updated_at = NOW()",
+        )
+        .bind(Uuid::new_v4())
+        .bind(cc.warehouse_id)
+        .bind(cc.location_id)
+        .bind(item_id)
+        .bind(&lot_no)
+        .bind(&uom)
+        .bind(counted_qty)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ProblemDetails::internal("failed to adjust stock balance"))?;
+
+        let adj_id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO wms.stock_adjustments \
+             (id, warehouse_id, location_id, item_id, lot_no, uom, delta, qty_before, qty_after, reason, cycle_count_id, approved_by) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'CYCLE_COUNT_APPROVAL', $10, $11)",
+        )
+        .bind(adj_id)
+        .bind(cc.warehouse_id)
+        .bind(cc.location_id)
+        .bind(item_id)
+        .bind(&lot_no)
+        .bind(&uom)
+        .bind(delta)
+        .bind(qty_before)
+        .bind(counted_qty)
+        .bind(cc.id)
+        .bind(&ctx.sub)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ProblemDetails::internal("failed to insert stock adjustment"))?;
+
+        sqlx::query(
+            "INSERT INTO wms.stock_ledger_entries \
+             (id, warehouse_id, location_id, item_id, lot_no, uom, movement_type, quantity, balance_after, reference_type, reference_id) \
+             VALUES ($1, $2, $3, $4, $5, $6, 'ADJUSTMENT', $7, $8, 'CYCLE_COUNT', $9)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(cc.warehouse_id)
+        .bind(cc.location_id)
+        .bind(item_id)
+        .bind(&lot_no)
+        .bind(&uom)
+        .bind(delta)
+        .bind(counted_qty)
+        .bind(cc.id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ProblemDetails::internal("failed to append adjustment ledger"))?;
+
+        insert_outbox_tx(
+            &mut tx,
+            "com.ax.wms.stock.adjusted.v1",
+            Some(cc.count_no.clone()),
+            &serde_json::json!({
+                "adjustmentId": adj_id,
+                "cycleCountId": cc.id,
+                "companyCode": cc.company_code,
+                "warehouseId": cc.warehouse_id,
+                "itemId": item_id,
+                "delta": delta,
+                "qtyAfter": counted_qty,
+            }),
+        )
+        .await?;
+    }
+
+    let posted: CycleCountRow = sqlx::query_as(
+        "UPDATE wms.cycle_counts \
+         SET status = 'POSTED', approved_by = $2, approved_at = NOW(), posted_at = NOW() \
+         WHERE id = $1 \
+         RETURNING id, count_no, warehouse_id, location_id, company_code, status",
+    )
+    .bind(id)
+    .bind(&ctx.sub)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(|_| ProblemDetails::internal("failed to mark cycle count posted"))?;
+
+    record_audit_tx(
+        &mut tx,
+        &ctx.sub,
+        &ctx.company_code,
+        "CYCLE_COUNT_APPROVED",
+        "cycle_count",
+        Some(&posted.id.to_string()),
+        None,
+    )
+    .await?;
+
+    tx.commit()
+        .await
+        .map_err(|_| ProblemDetails::internal("failed to commit cycle count approval"))?;
+
+    Ok(Json(ApiResponse::ok(posted)))
+}

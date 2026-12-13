@@ -80,16 +80,22 @@ dependencies = [
  "tracing-subscriber",
  "uuid",
  "wms-core",
+ "wms-domain",
  "wms-label",
+ "wms-master-sync",
 ]
 
 [[package]]
 name = "ax-wms-worker"
 version = "0.1.0"
 dependencies = [
+ "reqwest",
+ "serde_json",
+ "sqlx",
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "uuid",
 ]
 
 [[package]]
@@ -3001,10 +3007,13 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "chrono",
+ "hex",
  "jsonwebtoken",
  "reqwest",
  "serde",
  "serde_json",
+ "sha2",
+ "sqlx",
  "tokio",
  "uuid",
 ]
@@ -3033,7 +3042,9 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "serde",
+ "sqlx",
  "uuid",
+ "wms-core",
 ]
 
 [[package]]

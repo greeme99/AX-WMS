@@ -35,9 +35,9 @@
 - [x] `apps/wms-web` Next.js LTS(`output: 'standalone'`) 데스크톱 셸 및 `/pda/*` 경량 레이아웃 골격 구축
 
 ### P1. 기존 G1~G3 핵심 기능 Rust 1:1 이식 및 동시성 검증
-- [ ] `wms-master-sync` MDM 품목 Projection(4대 불변식) 및 창고·로케이션 SSOT API 구현
-- [ ] 입고→Append-only Ledger→재고잔량 및 ERP 출하지시→할당(`FOR UPDATE`+`version`)→피킹→전량/부분출고 구현
-- [ ] 재고실사·승인조정 및 `ax-wms-worker` Outbox→ERP/Archive 릴레이 구현
+- [x] `wms-master-sync` MDM 품목 Projection(4대 불변식) 및 창고·로케이션 SSOT API 구현
+- [x] 입고→Append-only Ledger→재고잔량 및 ERP 출하지시→할당(`FOR UPDATE`+`version`)→피킹→전량/부분출고 구현
+- [x] 재고실사·승인조정 및 `ax-wms-worker` Outbox→ERP/Archive 릴레이 구현
 - [ ] ERP↔WMS O2C E2E 관통 PASS 및 50-thread 동시 피킹 음수재고 0건 통과
 
 ### P2. 4대 벤치마킹 하이브리드 도메인 확장

@@ -1,0 +1,7 @@
+// ax-wms-api 도메인별 HTTP 핸들러 모듈 선언.
+
+pub mod control;
+pub mod events;
+pub mod inbound;
+pub mod inventory;
+pub mod outbound;

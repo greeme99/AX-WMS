@@ -6,4 +6,6 @@ edition.workspace = true
 [dependencies]
 chrono.workspace = true
 serde.workspace = true
+sqlx.workspace = true
 uuid.workspace = true
+wms-core = { path = "../wms-core" }
