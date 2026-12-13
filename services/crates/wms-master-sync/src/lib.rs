@@ -28,15 +28,18 @@ pub fn evaluate_monotonic_version(current_version: Option<i64>, incoming_version
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MdmItemUpsert {
+    #[serde(alias = "id")]
     pub item_id: Uuid,
     pub item_code: String,
     pub item_name: String,
     pub base_uom: String,
     pub status: String,
     pub company_code: String,
+    #[serde(default = "default_revision")]
     pub revision: String,
     #[serde(default = "default_version")]
     pub source_version: i64,
+    #[serde(default = "Utc::now")]
     pub source_updated_at: DateTime<Utc>,
 }
 
@@ -44,9 +47,11 @@ pub struct MdmItemUpsert {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MdmItemDeactivated {
+    #[serde(alias = "id")]
     pub item_id: Uuid,
     pub item_code: String,
     pub company_code: String,
+    #[serde(default = "Utc::now")]
     pub source_updated_at: DateTime<Utc>,
 }
 
@@ -54,17 +59,34 @@ pub struct MdmItemDeactivated {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MdmPlantUpsert {
-    pub mdm_plant_id: Uuid,
+    #[serde(default)]
+    pub mdm_plant_id: Option<Uuid>,
+    #[serde(default)]
+    pub entity: Option<String>,
     pub company_code: String,
-    pub plant_code: String,
+    #[serde(default)]
+    pub plant_code: Option<String>,
+    #[serde(alias = "name")]
     pub plant_name: String,
+    #[serde(default = "default_country")]
     pub country_code: String,
+    #[serde(default = "default_tz")]
     pub timezone: String,
+    #[serde(alias = "version", default = "default_version")]
     pub source_version: i64,
 }
 
 fn default_version() -> i64 {
     1
+}
+fn default_revision() -> String {
+    "A".into()
+}
+fn default_country() -> String {
+    "KR".into()
+}
+fn default_tz() -> String {
+    "Asia/Seoul".into()
 }
 
 /// MDM 품목 생성/갱신 이벤트를 `wms.processed_events` 멱등 + `wms.item_references` Upsert로 반영한다.
@@ -201,13 +223,20 @@ pub async fn apply_mdm_plant_upsert(
         .await
         .map_err(|_| ProblemDetails::internal("failed to start transaction"))?;
 
+    let plant_code_opt = payload
+        .plant_code
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let business_key = plant_code_opt.unwrap_or(&payload.company_code);
+
     let inserted = sqlx::query(
         "INSERT INTO wms.processed_events (event_id, event_type, event_source, business_key, payload_hash) \
          VALUES ($1, 'com.ax.mdm.org.updated.v1', $2, $3, $4) ON CONFLICT (event_id) DO NOTHING",
     )
     .bind(event_id)
     .bind(event_source)
-    .bind(&payload.plant_code)
+    .bind(business_key)
     .bind(&payload_hash)
     .execute(&mut *tx)
     .await
@@ -218,10 +247,25 @@ pub async fn apply_mdm_plant_upsert(
         return Ok(SyncDecision::NoopDuplicateEvent);
     }
 
+    let Some(plant_code) = plant_code_opt else {
+        tx.commit()
+            .await
+            .map_err(|_| ProblemDetails::internal("failed to commit company org noop"))?;
+        return Ok(SyncDecision::Applied);
+    };
+
+    let mdm_plant_id = payload.mdm_plant_id.unwrap_or_else(|| {
+        Uuid::new_v5(
+            &Uuid::NAMESPACE_DNS,
+            format!("ax-mdm-plant-{}-{}", payload.company_code, plant_code).as_bytes(),
+        )
+    });
+
     let current_ver: Option<i64> = sqlx::query_scalar(
-        "SELECT source_version FROM wms.plant_projections WHERE mdm_plant_id = $1 FOR UPDATE",
+        "SELECT source_version FROM wms.plant_projections WHERE company_code = $1 AND plant_code = $2 FOR UPDATE",
     )
-    .bind(payload.mdm_plant_id)
+    .bind(&payload.company_code)
+    .bind(plant_code)
     .fetch_optional(&mut *tx)
     .await
     .map_err(|_| ProblemDetails::internal("failed to query plant projection"))?;
@@ -237,14 +281,14 @@ pub async fn apply_mdm_plant_upsert(
         "INSERT INTO wms.plant_projections \
          (mdm_plant_id, company_code, plant_code, plant_name, country_code, timezone, source_version) \
          VALUES ($1, $2, $3, $4, $5, $6, $7) \
-         ON CONFLICT (mdm_plant_id) DO UPDATE SET \
-         plant_code = EXCLUDED.plant_code, plant_name = EXCLUDED.plant_name, \
+         ON CONFLICT (company_code, plant_code) DO UPDATE SET \
+         mdm_plant_id = EXCLUDED.mdm_plant_id, plant_name = EXCLUDED.plant_name, \
          country_code = EXCLUDED.country_code, timezone = EXCLUDED.timezone, \
          source_version = EXCLUDED.source_version, updated_at = NOW()",
     )
-    .bind(payload.mdm_plant_id)
+    .bind(mdm_plant_id)
     .bind(&payload.company_code)
-    .bind(&payload.plant_code)
+    .bind(plant_code)
     .bind(&payload.plant_name)
     .bind(&payload.country_code)
     .bind(&payload.timezone)
