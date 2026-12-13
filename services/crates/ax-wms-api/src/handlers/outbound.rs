@@ -177,20 +177,49 @@ pub async fn allocate_outbound_order(
             continue;
         }
 
-        // 결정적 순서로 FOR UPDATE 잠금 (교착상태 및 동시 음수재고 차단)
-        let balances: Vec<BalanceLockRow> = sqlx::query_as(
-            "SELECT id, warehouse_id, location_id, lot_no, uom, on_hand, allocated, hold, version \
-             FROM wms.stock_balances \
-             WHERE warehouse_id = $1 AND item_id = $2 AND uom = $3 AND (on_hand - allocated - hold) > 0 \
-             ORDER BY warehouse_id, location_id, item_id, lot_no \
-             FOR UPDATE",
+        // FEFO(유효기간 우선) / FIFO 정책에 따라 결정적 순서로 FOR UPDATE 잠금
+        let use_fefo: bool = sqlx::query_scalar(
+            "SELECT COALESCE( \
+                (SELECT allocation_rule = 'FEFO' FROM wms.item_wms_profiles WHERE item_id = $1), \
+                FALSE \
+             )",
         )
-        .bind(warehouse_id)
         .bind(line.item_id)
-        .bind(&line.uom)
-        .fetch_all(&mut *tx)
+        .fetch_one(&mut *tx)
         .await
-        .map_err(|_| ProblemDetails::internal("failed to lock stock balances"))?;
+        .unwrap_or(false);
+
+        let balances: Vec<BalanceLockRow> = if use_fefo {
+            sqlx::query_as(
+                "SELECT b.id, b.warehouse_id, b.location_id, b.lot_no, b.uom, b.on_hand, b.allocated, b.hold, b.version \
+                 FROM wms.stock_balances b \
+                 LEFT JOIN wms.stock_lots l \
+                   ON l.warehouse_id = b.warehouse_id AND l.item_id = b.item_id AND l.lot_no = b.lot_no \
+                 WHERE b.warehouse_id = $1 AND b.item_id = $2 AND b.uom = $3 AND (b.on_hand - b.allocated - b.hold) > 0 \
+                 ORDER BY l.expires_at ASC NULLS LAST, b.warehouse_id, b.location_id, b.item_id, b.lot_no \
+                 FOR UPDATE OF b",
+            )
+            .bind(warehouse_id)
+            .bind(line.item_id)
+            .bind(&line.uom)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(|_| ProblemDetails::internal("failed to lock stock balances (FEFO)"))?
+        } else {
+            sqlx::query_as(
+                "SELECT id, warehouse_id, location_id, lot_no, uom, on_hand, allocated, hold, version \
+                 FROM wms.stock_balances \
+                 WHERE warehouse_id = $1 AND item_id = $2 AND uom = $3 AND (on_hand - allocated - hold) > 0 \
+                 ORDER BY warehouse_id, location_id, item_id, lot_no \
+                 FOR UPDATE",
+            )
+            .bind(warehouse_id)
+            .bind(line.item_id)
+            .bind(&line.uom)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(|_| ProblemDetails::internal("failed to lock stock balances"))?
+        };
 
         let mut added = Decimal::ZERO;
         for bal in balances {

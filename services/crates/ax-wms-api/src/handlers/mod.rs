@@ -5,3 +5,7 @@ pub mod events;
 pub mod inbound;
 pub mod inventory;
 pub mod outbound;
+pub mod sku_profile;
+pub mod traceability;
+pub mod transfers;
+pub mod waves;

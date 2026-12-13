@@ -5,7 +5,7 @@ mod state;
 
 use axum::extract::State;
 use axum::http::{HeaderMap, HeaderValue, Method};
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use chrono::Utc;
 use serde::Serialize;
@@ -202,6 +202,49 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         // 라벨
         .route("/api/v1/labels/zpl", post(preview_zpl_label))
+        // Phase 2 하이브리드 도메인 (이원화 SKU, LOT/S/N 추적, Wave, 사간이동 STO)
+        .route(
+            "/api/v1/item-profiles",
+            get(handlers::sku_profile::list_item_profiles),
+        )
+        .route(
+            "/api/v1/item-profiles/:item_id",
+            put(handlers::sku_profile::upsert_item_profile),
+        )
+        .route(
+            "/api/v1/item-profiles/:item_id/convert",
+            post(handlers::sku_profile::convert_pack_quantity),
+        )
+        .route(
+            "/api/v1/lots",
+            get(handlers::traceability::list_stock_lots)
+                .post(handlers::traceability::create_stock_lot),
+        )
+        .route(
+            "/api/v1/serials",
+            get(handlers::traceability::list_stock_serials)
+                .post(handlers::traceability::create_stock_serial),
+        )
+        .route(
+            "/api/v1/waves",
+            get(handlers::waves::list_waves).post(handlers::waves::create_wave),
+        )
+        .route(
+            "/api/v1/waves/tasks/:task_id/scan",
+            post(handlers::waves::pda_scan_pick_task),
+        )
+        .route(
+            "/api/v1/transfers",
+            get(handlers::transfers::list_transfers).post(handlers::transfers::create_transfer),
+        )
+        .route(
+            "/api/v1/transfers/:id/dispatch",
+            post(handlers::transfers::dispatch_transfer),
+        )
+        .route(
+            "/api/v1/transfers/:id/receive",
+            post(handlers::transfers::receive_transfer),
+        )
         // 내부 이벤트 수신 (X-Internal-Event-Secret 검증)
         .route(
             "/api/v1/internal/events/mdm-item-upserted",

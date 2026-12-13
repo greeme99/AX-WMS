@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: AX-WMS API (Rust & Crate Hybrid Edition)
-  version: 1.1.0-p1
+  version: 1.2.0-p2
   description: >
     글로벌 12개 거점 제조·유통 통합 AX-WMS 계약.
     기존 G1~G3 API 100% 승계 + 하이브리드 확장(12거점/위험물 SoC/라벨/PDA).
@@ -48,6 +48,30 @@ paths:
     post: { summary: 실사 승인 및 조정 확정 (wms:approver, Outbox stock.adjusted.v1), security: [{ bearerAuth: [] }], responses: { "200": { description: OK } } }
   /api/v1/labels/zpl:
     post: { summary: 삼성·LG 표준 납품 ZPL 라벨 생성, security: [{ bearerAuth: [] }], responses: { "200": { description: OK } } }
+  /api/v1/item-profiles:
+    get: { summary: 제품군별 이원화 SKU 물류 프로파일 목록, security: [{ bearerAuth: [] }], responses: { "200": { description: OK } } }
+  /api/v1/item-profiles/{itemId}:
+    put: { summary: 제품군별 SKU 프로파일 등록/수정 (SERIAL_LOT/LOT_REEL/BOX_PLT), security: [{ bearerAuth: [] }], responses: { "200": { description: OK } } }
+  /api/v1/item-profiles/{itemId}/convert:
+    post: { summary: Box/PLT 입수량 → 기본 EA 수량 환산, security: [{ bearerAuth: [] }], responses: { "200": { description: OK } } }
+  /api/v1/lots:
+    get: { summary: LOT·유효기간(FEFO)·UDI·릴 번호 목록 조회, security: [{ bearerAuth: [] }], responses: { "200": { description: OK } } }
+    post: { summary: LOT 및 동적 속성(JSONB) 등록, security: [{ bearerAuth: [] }], responses: { "201": { description: Created } } }
+  /api/v1/serials:
+    get: { summary: 개별 시리얼(S/N)·배터리 Grade·SoC 조회, security: [{ bearerAuth: [] }], responses: { "200": { description: OK } } }
+    post: { summary: 시리얼 등록 (배터리 SoC 구역 한도 검증 422), security: [{ bearerAuth: [] }], responses: { "201": { description: Created } } }
+  /api/v1/waves:
+    get: { summary: 옴니채널 Wave Picking 목록 조회, security: [{ bearerAuth: [] }], responses: { "200": { description: OK } } }
+    post: { summary: 옴니채널 Wave 및 PDA 피킹 작업 생성, security: [{ bearerAuth: [] }], responses: { "201": { description: Created } } }
+  /api/v1/waves/tasks/{taskId}/scan:
+    post: { summary: 산업용 PDA 스캔 피킹 수량 확정, security: [{ bearerAuth: [] }], responses: { "200": { description: OK } } }
+  /api/v1/transfers:
+    get: { summary: 12개 거점 사간이동(STO) 목록 조회, security: [{ bearerAuth: [] }], responses: { "200": { description: OK } } }
+    post: { summary: 사간이동(STO) 및 보세 문서 등록, security: [{ bearerAuth: [] }], responses: { "201": { description: Created } } }
+  /api/v1/transfers/{id}/dispatch:
+    post: { summary: 사간이동 출발 확정 (FOR UPDATE 차감 + IN_TRANSIT + Outbox), security: [{ bearerAuth: [] }], responses: { "200": { description: OK } } }
+  /api/v1/transfers/{id}/receive:
+    post: { summary: 사간이동 도착 입고 확정 (STO_IN Ledger + RECEIVED), security: [{ bearerAuth: [] }], responses: { "200": { description: OK } } }
   /api/v1/internal/events/mdm-item-upserted:
     post: { summary: MDM 품목 생성/수정 이벤트 수신 (4대 불변식), responses: { "200": { description: OK } } }
   /api/v1/internal/events/mdm-item-deactivated:

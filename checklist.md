@@ -41,9 +41,9 @@
 - [ ] ERP↔WMS O2C E2E 관통 PASS 및 50-thread 동시 피킹 음수재고 0건 통과
 
 ### P2. 4대 벤치마킹 하이브리드 도메인 확장
-- [ ] 12개 거점(`warehouses`/`locations` 확장: 공장 7 + 판매법인 5 + 보세 + 위험물 구역) 및 UTC/거점 타임존 적용
-- [ ] 제품군 이원화(`item_wms_profiles`), `stock_lots`/`stock_serials`(의료기기 UDI·FEFO, 배터리 S/N·Grade·SoC 구역제한, 전장 릴 번호) 구현
-- [ ] 옴니채널 Wave Picking(`pick_waves`/`pick_tasks`), Box/PLT 입수량 환산, 사간이동(`stock_transfers` STO) 구현
+- [x] 12개 거점(`warehouses`/`locations` 확장: 공장 7 + 판매법인 5 + 보세 + 위험물 구역) 및 UTC/거점 타임존 적용
+- [x] 제품군 이원화(`item_wms_profiles`), `stock_lots`/`stock_serials`(의료기기 UDI·FEFO, 배터리 S/N·Grade·SoC 구역제한, 전장 릴 번호) 구현
+- [x] 옴니채널 Wave Picking(`pick_waves`/`pick_tasks`), Box/PLT 입수량 환산, 사간이동(`stock_transfers` STO) 구현
 
 ### P3. 라벨 엔진(`wms-label`), 랙 시각화 및 PDA 경량 UX
 - [ ] `wms-label` 대기업(삼성·LG) 표준 ZPL/PDF 라벨·바코드/QR(`rxing`)·수출 패킹 리스트(`printpdf`) 구현
