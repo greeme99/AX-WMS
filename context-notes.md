@@ -39,3 +39,12 @@
 
 - 기존 Event 타입 재사용이 타당하며, 중앙 Catalog 변경과 WMS 제품 코드는 수행하지 않았다.
 - Event Archive는 이 ERP 소비자 계약을 대체하지 않으며 P-B9상 소비자로 집계하지 않는다.
+
+
+## 2026-12-14 사용자 확정 — AX-WMS Rust & Crate 전환 운영 구조 (G0)
+
+- **운영 구조(안 A 확정)** — Rust 2021 + Cargo Workspace 멀티 Crate(`:4030`) + Next.js LTS + React 19 + TypeScript strict + Tailwind(`apps/wms-web`, `:3002`, `output: 'standalone'`, `STD-ARC-01`·`ADR-026` 준수).
+- **저장소 분리** — 독립 Git 저장소(`AX-WMS/`, `origin: greeme99/AX-WMS.git`)로 코드 이관. 컷오버 완료 후 `AX-Platform/platform/apps/wms`·`wms-web` 은퇴.
+- **포트·DB·계약 승계** — Web `3002`, API `4030`, 중앙 PostgreSQL `axedp.wms` 기존 17개 테이블 및 OpenAPI/CloudEvents 계약을 그대로 승계해 ERP·MDM·Archive 릴레이 무수정 컷오버.
+- **표준 개정 선행** — `docs/requests/REQ-WMS-01_표준개정_Rust편입_및_독립저장소전환_요청_v1.md`, `docs/requests/REQ-WMS-02_Keycloak_SSO_PKCE_및_마스터릴레이_점검요청_v1.md` 작성 완료.
+- **다음 단계** — 사용자 개발 요구사항 수령 후 Crate 세부 경계, 스키마 확장안, 단계별 개발계획서(`docs/01_AX-WMS_Rust전환_개발계획서_v1.md`) 확정.
