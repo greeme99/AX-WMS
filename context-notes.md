@@ -47,4 +47,5 @@
 - **저장소 분리** — 독립 Git 저장소(`AX-WMS/`, `origin: greeme99/AX-WMS.git`)로 코드 이관. 컷오버 완료 후 `AX-Platform/platform/apps/wms`·`wms-web` 은퇴.
 - **포트·DB·계약 승계** — Web `3002`, API `4030`, 중앙 PostgreSQL `axedp.wms` 기존 17개 테이블 및 OpenAPI/CloudEvents 계약을 그대로 승계해 ERP·MDM·Archive 릴레이 무수정 컷오버.
 - **표준 개정 선행** — `docs/requests/REQ-WMS-01_표준개정_Rust편입_및_독립저장소전환_요청_v1.md`, `docs/requests/REQ-WMS-02_Keycloak_SSO_PKCE_및_마스터릴레이_점검요청_v1.md` 작성 완료.
-- **다음 단계** — 사용자 개발 요구사항 수령 후 Crate 세부 경계, 스키마 확장안, 단계별 개발계획서(`docs/01_AX-WMS_Rust전환_개발계획서_v1.md`) 확정.
+- **개발계획 확정** — 4대 벤치마킹(Manhattan Active WM · Blue Yonder WMS · G-WMS/Nexplant · 아세테크) 하이브리드 채택 설계 완료(`docs/00_벤치마킹_및_구성요구사항.md`, `docs/01_AX-WMS_Rust전환_개발계획서_v1.md`, `checklist.md`). 6개 Crate(`wms-core`, `wms-master-sync`, `wms-domain`, `wms-label`, `ax-wms-api`, `ax-wms-worker`) + `apps/wms-web`(데스크톱 + `/pda/*` 경량 분리).
+- **다음 단계** — `REQ-WMS-01`/`02` 승인 확인 또는 P0 Cargo Workspace·`apps/wms-web` 스캐폴딩 착수 지시 대기.
