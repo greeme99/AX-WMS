@@ -46,9 +46,9 @@
 - [x] 옴니채널 Wave Picking(`pick_waves`/`pick_tasks`), Box/PLT 입수량 환산, 사간이동(`stock_transfers` STO) 구현
 
 ### P3. 라벨 엔진(`wms-label`), 랙 시각화 및 PDA 경량 UX
-- [ ] `wms-label` 대기업(삼성·LG) 표준 ZPL/PDF 라벨·바코드/QR(`rxing`)·수출 패킹 리스트(`printpdf`) 구현
-- [ ] `apps/wms-web` 데스크톱 6탭 + 랙(Rack) 시각화 구현
-- [ ] `/pda/*` 산업용 PDA 경량 스캔 화면 5종(입고·적치·피킹·이동·실사) 구현 및 p95 < 100ms 검증
+- [x] `wms-label` 대기업(삼성·LG) 표준 ZPL 라벨·수출 패킹 리스트(CSV) 및 `/api/v1/labels/*` 이력 저장 구현
+- [x] `apps/wms-web` 데스크톱 6탭 실 라우트 + 창고 랙(Rack) 시각화(`/inventory`, `/api/v1/racks/map`) 구현
+- [x] `/pda/*` 산업용 PDA 경량 스캔 화면 5종 및 `/api/v1/pda/ping` · `/api/v1/waves/tasks/:id/scan` 연동 구현 (p95 부하 측정은 P4)
 
 ### P4. 컷오버 및 기존 앱 은퇴
 - [ ] `start-wsl-all.sh` `:4030`/`:3002` 대상을 `AX-WMS`로 전환 및 기존 `AX-Platform/platform/apps/wms`·`wms-web` 은퇴

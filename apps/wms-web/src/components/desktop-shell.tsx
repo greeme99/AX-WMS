@@ -1,7 +1,8 @@
-// AX-WMS 데스크톱 공통 셸 (STD-UI-00~09 준수, ax-common.js 연동, 12거점 전환 필터).
+// AX-WMS 데스크톱 공통 셸 (STD-UI-00~09 준수, 실존 6탭 라우트, ax-common.js 연동, 12거점 전환 필터).
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import Script from "next/script";
 import { useEffect, useState, type ReactNode } from "react";
 
@@ -19,29 +20,29 @@ declare global {
 }
 
 const SITES = [
-  { code: "ALL", label: "전체 12거점 (공장 7 · 판매법인 5)", tz: "UTC" },
-  { code: "P01", label: "P01 국내 본사공장 (KR)", tz: "Asia/Seoul" },
-  { code: "P02", label: "P02 배터리/ESS 공장 (KR)", tz: "Asia/Seoul" },
-  { code: "P03", label: "P03 의료/전장 공장 (KR)", tz: "Asia/Seoul" },
-  { code: "P04", label: "P04 중국 공장 (CN)", tz: "Asia/Shanghai" },
-  { code: "P05", label: "P05 베트남 공장 (VN)", tz: "Asia/Ho_Chi_Minh" },
-  { code: "P06", label: "P06 미국 공장 (US)", tz: "America/Chicago" },
-  { code: "P07", label: "P07 멕시코 공장 (MX)", tz: "America/Monterrey" },
-  { code: "S01", label: "S01~S05 해외 판매거점 5개국", tz: "UTC" },
+  { code: "ALL", label: "전체 12거점 (공장 7 · 판매법인 5)" },
+  { code: "P01", label: "P01 국내 본사공장 (KR)" },
+  { code: "P02", label: "P02 배터리/ESS 공장 (KR)" },
+  { code: "P03", label: "P03 의료/전장 공장 (KR)" },
+  { code: "P04", label: "P04 중국 공장 (CN)" },
+  { code: "P05", label: "P05 베트남 공장 (VN)" },
+  { code: "P06", label: "P06 미국 공장 (US)" },
+  { code: "P07", label: "P07 멕시코 공장 (MX)" },
+  { code: "S01", label: "S01~S05 해외 판매거점 5개국" },
 ];
 
 const TABS = [
   { key: "home", label: "WMS 홈", href: "/", isHome: true },
-  { key: "inbound", label: "입고·적치", href: "#inbound" },
-  { key: "outbound", label: "출고·Wave", href: "#outbound" },
-  { key: "inventory", label: "재고·추적", href: "#inventory" },
-  { key: "sto", label: "거점·STO·보세", href: "#sto" },
+  { key: "inbound", label: "입고·적치", href: "/inbound" },
+  { key: "outbound", label: "출고·Wave·라벨", href: "/outbound" },
+  { key: "inventory", label: "재고·랙 시각화", href: "/inventory" },
+  { key: "sto", label: "거점·STO·보세", href: "/sto" },
   { key: "pda", label: "PDA 모드", href: "/pda" },
 ];
 
 export function DesktopShell({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
   const [site, setSite] = useState("P01");
-  const [activeTab, setActiveTab] = useState("home");
 
   useEffect(() => {
     window.AX_USER = {
@@ -86,25 +87,27 @@ export function DesktopShell({ children }: { children: ReactNode }) {
         aria-label="주 메뉴"
         className="h-[52px] bg-[#1b2a57] text-slate-200 px-4 flex items-center gap-2"
       >
-        {TABS.map((t) => (
-          <Link
-            key={t.key}
-            href={t.href}
-            data-ax-current-menu={activeTab === t.key ? t.label : undefined}
-            aria-current={activeTab === t.key ? "page" : undefined}
-            onClick={() => setActiveTab(t.key)}
-            className={`px-3 py-1.5 rounded text-[0.9rem] font-bold flex items-center gap-1.5 ${
-              activeTab === t.key ? "bg-[#1976d2] text-white" : "hover:bg-white/10"
-            }`}
-          >
-            {t.isHome && (
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z" />
-              </svg>
-            )}
-            <span>{t.label}</span>
-          </Link>
-        ))}
+        {TABS.map((t) => {
+          const isActive = t.href === "/" ? pathname === "/" : pathname.startsWith(t.href);
+          return (
+            <Link
+              key={t.key}
+              href={t.href}
+              data-ax-current-menu={isActive ? t.label : undefined}
+              aria-current={isActive ? "page" : undefined}
+              className={`px-3 py-1.5 rounded text-[0.9rem] font-bold flex items-center gap-1.5 ${
+                isActive ? "bg-[#1976d2] text-white" : "hover:bg-white/10"
+              }`}
+            >
+              {t.isHome && (
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z" />
+                </svg>
+              )}
+              <span>{t.label}</span>
+            </Link>
+          );
+        })}
       </nav>
 
       <div className="flex flex-1">
@@ -113,13 +116,33 @@ export function DesktopShell({ children }: { children: ReactNode }) {
             WMS 업무 메뉴 ({site})
           </div>
           <ul className="space-y-1.5 text-sm">
-            <li className="px-2 py-1.5 rounded bg-white/10 font-medium">통합 재고 현황판</li>
-            <li className="px-2 py-1.5 rounded hover:bg-white/5">LOT · S/N · UDI 추적</li>
-            <li className="px-2 py-1.5 rounded hover:bg-white/5">옴니채널 Wave Picking</li>
-            <li className="px-2 py-1.5 rounded hover:bg-white/5">창고 랙(Rack) 시각화</li>
-            <li className="px-2 py-1.5 rounded hover:bg-white/5">삼성·LG 라벨(ZPL/PDF)</li>
             <li>
-              <Link href="/pda" className="block px-2 py-1.5 rounded text-sky-300 hover:bg-white/5">
+              <Link href="/" className="block px-2 py-1.5 rounded hover:bg-white/10">
+                통합 재고 현황판
+              </Link>
+            </li>
+            <li>
+              <Link href="/inbound" className="block px-2 py-1.5 rounded hover:bg-white/10">
+                입고·적치 · SoC 검증
+              </Link>
+            </li>
+            <li>
+              <Link href="/outbound" className="block px-2 py-1.5 rounded hover:bg-white/10">
+                Wave · 삼성/LG 라벨
+              </Link>
+            </li>
+            <li>
+              <Link href="/inventory" className="block px-2 py-1.5 rounded hover:bg-white/10">
+                창고 랙(Rack) 시각화
+              </Link>
+            </li>
+            <li>
+              <Link href="/sto" className="block px-2 py-1.5 rounded hover:bg-white/10">
+                12거점 사간이동(STO)
+              </Link>
+            </li>
+            <li>
+              <Link href="/pda" className="block px-2 py-1.5 rounded text-sky-300 hover:bg-white/10">
                 산업용 PDA 스캔 모드 →
               </Link>
             </li>

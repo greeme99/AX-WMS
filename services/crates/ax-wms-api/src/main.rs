@@ -4,7 +4,7 @@ mod handlers;
 mod state;
 
 use axum::extract::State;
-use axum::http::{HeaderMap, HeaderValue, Method};
+use axum::http::{HeaderValue, Method};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use chrono::Utc;
@@ -16,10 +16,8 @@ use std::net::SocketAddr;
 use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::trace::TraceLayer;
 use tracing_subscriber::EnvFilter;
-use wms_core::auth::{JwtVerifier, OidcConfig, WmsRole};
-use wms_core::problem::ProblemDetails;
+use wms_core::auth::{JwtVerifier, OidcConfig};
 use wms_core::ApiResponse;
-use wms_label::{render_zpl_label, ShippingLabelInput};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -28,13 +26,6 @@ struct HealthStatus {
     status: &'static str,
     db: &'static str,
     timestamp_utc: String,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct LabelPreviewResponse {
-    format: &'static str,
-    zpl: String,
 }
 
 async fn health_ready(State(state): State<AppState>) -> Json<ApiResponse<HealthStatus>> {
@@ -58,19 +49,6 @@ async fn pda_ping() -> Json<ApiResponse<serde_json::Value>> {
     Json(ApiResponse::ok(serde_json::json!({
         "mode": "pda-lightweight",
         "serverTimeUtc": Utc::now().to_rfc3339(),
-    })))
-}
-
-async fn preview_zpl_label(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Json(input): Json<ShippingLabelInput>,
-) -> Result<Json<ApiResponse<LabelPreviewResponse>>, ProblemDetails> {
-    state.authenticate(&headers, WmsRole::Operator, true).await?;
-    let zpl = render_zpl_label(&input);
-    Ok(Json(ApiResponse::ok(LabelPreviewResponse {
-        format: "ZPL",
-        zpl,
     })))
 }
 
@@ -200,8 +178,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "/api/v1/cycle-counts/:id/approve",
             post(handlers::control::approve_cycle_count),
         )
-        // 라벨
-        .route("/api/v1/labels/zpl", post(preview_zpl_label))
+        // 라벨 · 패킹 리스트 · 랙 시각화 (Phase 3)
+        .route("/api/v1/labels", get(handlers::labels::list_label_history))
+        .route("/api/v1/labels/zpl", post(handlers::labels::generate_zpl_label))
+        .route(
+            "/api/v1/labels/packing-list",
+            post(handlers::labels::generate_packing_list),
+        )
+        .route("/api/v1/racks/map", get(handlers::racks::get_rack_map))
         // Phase 2 하이브리드 도메인 (이원화 SKU, LOT/S/N 추적, Wave, 사간이동 STO)
         .route(
             "/api/v1/item-profiles",
