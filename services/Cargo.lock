@@ -70,6 +70,8 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "chrono",
+ "jsonwebtoken",
+ "reqwest",
  "rust_decimal",
  "serde",
  "serde_json",
@@ -3048,6 +3050,7 @@ name = "wms-master-sync"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "reqwest",
  "serde",
  "sqlx",
  "uuid",
