@@ -1,68 +1,27 @@
 # AX-WMS
 
-전자제조 기업용 독립 창고관리 시스템(AX-WMS)의 업무 경계, API·Event 계약, 설계 및 검증 증적을 관리하는 저장소입니다.
+AX-WMS는 12개 글로벌 거점(공장 7·판매법인 5), 하이브리드 재고(BOX/PLT·LOT/FEFO·S/N·배터리 SoC 위험물), 사간이동(STO) 및 대기업 납품 라벨(ZPL)을 지원하는 스마트 창고물류(WMS) 시스템이다.
 
-## 역할
+본 모듈은 `AX-EP-STD-001 v1.7`, `ADR-027`, `MASTER_DATA_STANDARD.md` 기준선에 따라 독립 Rust + Next.js 저장소로 구축되었다.
 
-AX-WMS는 다음 데이터를 원본으로 관리합니다.
+## 기술 스택 및 배치
 
-- 창고·로케이션
-- 실물재고와 재고 Ledger
-- 입고·출고·Picking·Goods Issue
-- 재고실사·조정·품질 Hold
+| 항목 | 구성 |
+|---|---|
+| Backend API | Rust 2021 · Cargo Workspace 6-Crate (`ax-wms-api`, `ax-wms-worker`, `wms-core`, `wms-domain`, `wms-label`, `wms-master-sync`) · Axum 0.7 · sqlx 0.8 (`127.0.0.1:4030`) |
+| Frontend Web | Next.js 16 (App Router, `output: 'standalone'`) · React 19 · TypeScript (`:3002`, `apps/wms-web`) |
+| Database | 중앙 PostgreSQL(`:15432`) `axedp` 내 전용 스키마 `wms` |
+| Auth / SSO | Keycloak(`ax-enterprise`) OIDC `ax-wms-web` (Authorization Code + PKCE `S256`) |
+| Event Sync | MDM(`item.*`, `org.updated`) · ERP(`erp-shipment-instruction-*`) 수신 및 `wms-goods-issue` Outbox 발행 |
 
-ERP, MES, PP/MRP, MDM·PLM, QMS와는 표준 API와 CloudEvents로 연계합니다. 외부 도메인의 원본 데이터베이스에 직접 JOIN하거나 Dual Write하지 않습니다.
+## 실행 및 검증
 
-## 저장소 구조
+```bash
+# 1. Rust 단위 테스트 및 빌드
+cd services && cargo test && cargo build --bin ax-wms-api
 
-```text
-domains/core/
-├── context.md                 # 도메인 범위·소유권·불변식
-├── contracts/                 # OpenAPI·Event 계약
-├── e2e-scenarios.md           # E2E 시나리오
-└── *-evidence.md              # 단계별 구현·검증 증적
+# 2. Next.js 프로덕션 빌드
+cd apps/wms-web && npm run build
 ```
 
-실제 WMS 서비스 구현은 승인된 플랫폼 경로에서 관리합니다.
-
-```text
-AX-Platform/platform/apps/wms
-```
-
-## 핵심 업무 흐름
-
-- Inbound-to-Stock. 입고근거 확인 → 입고 확정 → 재고 반영
-- Order-to-Ship. ERP 출하지시 → 할당 → Picking → Goods Issue
-- Count-to-Adjust. 실사 → 차이 승인 → 재고조정
-- Production Custody Transfer. WMS와 MES 간 자재·완제품 인수인계
-
-## API·Event 기준
-
-- OpenAPI 3.1, `/api/v1`
-- 쓰기 API `Idempotency-Key` 필수
-- 오류 응답 RFC 9457 Problem Details
-- Event CloudEvents 1.0 및 Transactional Outbox
-- 중복 Event 멱등 처리와 at-least-once 전달
-
-API 기준 계약은 [`domains/core/contracts/openapi.yaml`](domains/core/contracts/openapi.yaml)에서 확인할 수 있습니다.
-
-## 현재 상태
-
-G0 설계와 G1~G3 수직 기능·검증 증적이 완료되었습니다. ERP↔WMS Order-to-Cash, 부분출고·Back Order, 멱등성·동시성·RBAC·회사 경계·감사 추적을 검증했습니다.
-
-남은 운영 Gate는 승인된 Platform Broker Adapter(Redis Streams 또는 NATS) 선정 및 연결입니다. 현재 개발 HTTP Relay는 개발 검증 전용입니다.
-
-## 관련 문서
-
-- [`domains/core/context.md`](domains/core/context.md)
-- [`domains/core/g0-independent-wms-design.md`](domains/core/g0-independent-wms-design.md)
-- [`domains/core/e2e-scenarios.md`](domains/core/e2e-scenarios.md)
-- [`domains/core/contracts/`](domains/core/contracts/)
-- [`domains/core/checklist.md`](domains/core/checklist.md)
-
-## 운영 원칙
-
-- WMS는 창고·재고 실행의 원본 Owner입니다.
-- 재고 Ledger는 append-only입니다.
-- 음수재고와 회사·창고 경계를 넘는 직접 이동을 허용하지 않습니다.
-- 외부 시스템 장애는 Outbox 재시도로 복구하며 재고 트랜잭션과 분리합니다.
+통합 기동 스크립트(`AX-EP/start-wsl-all.sh`) 실행 시 `ax-wms-api(:4030)`와 `wms-web(:3002)`가 자동으로 기동된다.
