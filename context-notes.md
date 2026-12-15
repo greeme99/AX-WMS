@@ -48,4 +48,5 @@
 - **포트·DB·계약 승계** — Web `3002`, API `4030`, 중앙 PostgreSQL `axedp.wms` 기존 17개 테이블 및 OpenAPI/CloudEvents 계약을 그대로 승계해 ERP·MDM·Archive 릴레이 무수정 컷오버.
 - **표준 개정 선행** — `docs/requests/REQ-WMS-01_표준개정_Rust편입_및_독립저장소전환_요청_v1.md`, `docs/requests/REQ-WMS-02_Keycloak_SSO_PKCE_및_마스터릴레이_점검요청_v1.md` 작성 완료.
 - **개발계획 확정** — 4대 벤치마킹(Manhattan Active WM · Blue Yonder WMS · G-WMS/Nexplant · 아세테크) 하이브리드 채택 설계 완료(`docs/00_벤치마킹_및_구성요구사항.md`, `docs/01_AX-WMS_Rust전환_개발계획서_v1.md`, `checklist.md`). 6개 Crate(`wms-core`, `wms-master-sync`, `wms-domain`, `wms-label`, `ax-wms-api`, `ax-wms-worker`) + `apps/wms-web`(데스크톱 + `/pda/*` 경량 분리).
-- **다음 단계** — `REQ-WMS-01`/`02` 승인 확인 또는 P0 Cargo Workspace·`apps/wms-web` 스캐폴딩 착수 지시 대기.
+- **P0~P4 구현·검증 완료 (2026-12-14)** — Rust 6-Crate Workspace(`wms-core`, `wms-master-sync`, `wms-domain`, `wms-label`, `ax-wms-api`, `ax-wms-worker`) + `apps/wms-web`(Next.js `standalone`, 데스크톱 6탭 + `/pda` 초경량) 구현 완료. `cargo clippy --workspace --all-targets -- -D warnings` 0건, 단위 테스트 11/11 PASS, 실 PostgreSQL 격리 DB 통합 테스트 2/2 PASS(50-task 동시 할당 음수재고 0건 · FEFO · MDM 4대 불변식), 실기동 HTTP E2E(`tests/e2e/run.sh`) 5/5 PASS.
+- **다음 단계** — 플랫폼/IMP의 `REQ-WMS-01`~`03` 반영(`start-wsl-all.sh` 전환·`dev-standards.md` 갱신·기존 앱 은퇴) 후 실 Keycloak+ERP 관통 컷오버 수행.

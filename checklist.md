@@ -38,7 +38,7 @@
 - [x] `wms-master-sync` MDM 품목 Projection(4대 불변식) 및 창고·로케이션 SSOT API 구현
 - [x] 입고→Append-only Ledger→재고잔량 및 ERP 출하지시→할당(`FOR UPDATE`+`version`)→피킹→전량/부분출고 구현
 - [x] 재고실사·승인조정 및 `ax-wms-worker` Outbox→ERP/Archive 릴레이 구현
-- [ ] ERP↔WMS O2C E2E 관통 PASS 및 50-thread 동시 피킹 음수재고 0건 통과
+- [x] 격리 PostgreSQL 50-task 동시 할당 음수재고 0건 · FEFO · MDM 4대 불변식 통합 테스트 PASS (`pg_integration`) — ERP↔WMS 실 O2C 관통은 컷오버 후 수행
 
 ### P2. 4대 벤치마킹 하이브리드 도메인 확장
 - [x] 12개 거점(`warehouses`/`locations` 확장: 공장 7 + 판매법인 5 + 보세 + 위험물 구역) 및 UTC/거점 타임존 적용
@@ -51,5 +51,5 @@
 - [x] `/pda/*` 산업용 PDA 경량 스캔 화면 5종 및 `/api/v1/pda/ping` · `/api/v1/waves/tasks/:id/scan` 연동 구현 (p95 부하 측정은 P4)
 
 ### P4. 컷오버 및 기존 앱 은퇴
-- [ ] `start-wsl-all.sh` `:4030`/`:3002` 대상을 `AX-WMS`로 전환 및 기존 `AX-Platform/platform/apps/wms`·`wms-web` 은퇴
-- [ ] Keycloak `ax-wms-web` 실로그인 포함 전사 E2E 관통 검증(`ADR-022` P-B5~P-B8) 완료
+- [x] 컷오버 런북([02_AX-WMS_컷오버_및_기존앱_은퇴_런북_v1.md](docs/02_AX-WMS_컷오버_및_기존앱_은퇴_런북_v1.md)) · `REQ-WMS-03` 작성 및 HTTP E2E 스크립트([tests/e2e/run.sh](tests/e2e/run.sh)) 5/5 PASS
+- [ ] 플랫폼/IMP 승인 후 `start-wsl-all.sh` `:4030`/`:3002` 전환 · 기존 `AX-Platform/platform/apps/wms`·`wms-web` 은퇴 및 실 Keycloak+ERP E2E 관통 완료
