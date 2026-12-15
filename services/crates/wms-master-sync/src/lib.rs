@@ -303,6 +303,84 @@ pub async fn apply_mdm_plant_upsert(
     Ok(SyncDecision::Applied)
 }
 
+/// `GET /api/v1/mdm/snapshot` 응답 래퍼 (`STD-ARC-13` Snapshot Pull 부트스트랩).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MdmSnapshotEnvelope {
+    #[serde(default)]
+    items: Vec<MdmItemUpsert>,
+    #[serde(default)]
+    plants: Vec<MdmPlantUpsert>,
+}
+
+/// Snapshot Pull 부트스트랩 반영 결과.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SnapshotPullSummary {
+    pub items_applied: usize,
+    pub plants_applied: usize,
+}
+
+/// MDM Snapshot 엔드포인트에서 품목·사업장 원장을 Pull해 Projection을 부트스트랩한다.
+pub async fn pull_mdm_snapshot(
+    pool: &PgPool,
+    snapshot_url: &str,
+    internal_secret: &str,
+) -> Result<SnapshotPullSummary, ProblemDetails> {
+    let http = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(10))
+        .build()
+        .map_err(|_| ProblemDetails::internal("failed to build http client"))?;
+
+    let resp = http
+        .get(snapshot_url)
+        .header("x-internal-event-secret", internal_secret)
+        .send()
+        .await
+        .map_err(|_| ProblemDetails::internal("MDM snapshot endpoint unreachable"))?;
+
+    if !resp.status().is_success() {
+        return Err(ProblemDetails::internal(format!(
+            "MDM snapshot endpoint returned HTTP {}",
+            resp.status()
+        )));
+    }
+
+    let snapshot: MdmSnapshotEnvelope = resp
+        .json()
+        .await
+        .map_err(|_| ProblemDetails::internal("invalid MDM snapshot payload"))?;
+
+    let mut items_applied = 0usize;
+    for item in &snapshot.items {
+        let decision = apply_mdm_item_upsert(
+            pool,
+            Uuid::new_v4(),
+            "com.ax.mdm.snapshot.item.v1",
+            "urn:ax:mdm:snapshot",
+            item,
+        )
+        .await?;
+        if decision == SyncDecision::Applied {
+            items_applied += 1;
+        }
+    }
+
+    let mut plants_applied = 0usize;
+    for plant in &snapshot.plants {
+        let decision =
+            apply_mdm_plant_upsert(pool, Uuid::new_v4(), "urn:ax:mdm:snapshot", plant).await?;
+        if decision == SyncDecision::Applied {
+            plants_applied += 1;
+        }
+    }
+
+    Ok(SnapshotPullSummary {
+        items_applied,
+        plants_applied,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

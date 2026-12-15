@@ -19,3 +19,7 @@ wms-core = { path = "../wms-core" }
 wms-domain = { path = "../wms-domain" }
 wms-label = { path = "../wms-label" }
 wms-master-sync = { path = "../wms-master-sync" }
+
+[dev-dependencies]
+jsonwebtoken.workspace = true
+reqwest.workspace = true

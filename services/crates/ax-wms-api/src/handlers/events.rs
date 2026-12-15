@@ -13,8 +13,8 @@ use wms_core::idempotency::hash_payload;
 use wms_core::problem::ProblemDetails;
 use wms_core::ApiResponse;
 use wms_master_sync::{
-    apply_mdm_item_deactivated, apply_mdm_item_upsert, apply_mdm_plant_upsert, MdmItemDeactivated,
-    MdmItemUpsert, MdmPlantUpsert, SyncDecision,
+    apply_mdm_item_deactivated, apply_mdm_item_upsert, apply_mdm_plant_upsert, pull_mdm_snapshot,
+    MdmItemDeactivated, MdmItemUpsert, MdmPlantUpsert, SnapshotPullSummary, SyncDecision,
 };
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -218,4 +218,17 @@ pub async fn erp_shipment_instruction_cancelled(
         .map_err(|_| ProblemDetails::internal("failed to commit cancellation"))?;
 
     Ok(Json(ApiResponse::ok(SyncDecision::Applied)))
+}
+
+/// MDM Snapshot Pull 부트스트랩 트리거 (`POST /api/v1/internal/sync/mdm-snapshot`).
+pub async fn trigger_mdm_snapshot_pull(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<ApiResponse<SnapshotPullSummary>>, ProblemDetails> {
+    state.verify_internal(&headers)?;
+    let pool = state.require_pool()?;
+    let url = std::env::var("MDM_SNAPSHOT_URL")
+        .unwrap_or_else(|_| "http://127.0.0.1:4010/api/v1/mdm/snapshot".to_string());
+    let summary = pull_mdm_snapshot(pool, &url, &state.internal_event_secret).await?;
+    Ok(Json(ApiResponse::ok(summary)))
 }

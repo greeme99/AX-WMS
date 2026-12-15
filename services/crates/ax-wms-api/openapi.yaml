@@ -88,6 +88,8 @@ paths:
     post: { summary: ERP 출하지시 수신 (멱등), responses: { "200": { description: OK } } }
   /api/v1/internal/events/erp-shipment-instruction-cancelled:
     post: { summary: ERP 출하지시 취소 수신 (멱등), responses: { "200": { description: OK } } }
+  /api/v1/internal/sync/mdm-snapshot:
+    post: { summary: MDM Snapshot Pull 부트스트랩 트리거 (STD-ARC-13), responses: { "200": { description: OK } } }
 components:
   securitySchemes:
     bearerAuth:
