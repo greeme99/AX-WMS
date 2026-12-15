@@ -1,17 +1,118 @@
-// 12개 글로벌 거점(공장 7 ↔ 해외 판매법인 5) 사간이동(STO) · 보세·수출 패킹 화면.
+// 12개 글로벌 거점 사간이동(STO) 목록·진행 및 수출 패킹 리스트 CSV 생성 화면.
+"use client";
+
 import { DesktopShell } from "@/components/desktop-shell";
+import { wmsFetch } from "@/lib/wms-api";
+import { useEffect, useState, type FormEvent } from "react";
+
+interface TransferRow {
+  id: string;
+  stoNo: string;
+  status: string;
+  customsDocNo?: string;
+}
 
 export default function StoPage() {
+  const [transfers, setTransfers] = useState<TransferRow[]>([]);
+  const [invoiceNo, setInvoiceNo] = useState("INV-2026-US-01");
+  const [csvPreview, setCsvPreview] = useState("");
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    wmsFetch<TransferRow[]>("/api/v1/transfers")
+      .then((res) => setTransfers(res.data))
+      .catch(() => setStatusMsg("인증 전 또는 API 오프라인 상태"));
+  }, []);
+
+  async function handleGeneratePackingList(e: FormEvent) {
+    e.preventDefault();
+    setStatusMsg(null);
+    try {
+      const res = await wmsFetch<{ csv: string; totalGrossWeightKg: string }>(
+        "/api/v1/labels/packing-list",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            invoiceNo,
+            shipper: "AX Corp KR (P02)",
+            consignee: "AX USA Hub (S01)",
+            destinationCountry: "US",
+            incoterms: "CIF",
+            lines: [
+              {
+                cartonNo: "CTN-01",
+                itemCode: "BAT-CELL-21700",
+                itemName: "21700 Cell Pack",
+                lotNo: "LOT-2026-12",
+                quantity: "100",
+                uom: "EA",
+                netWeightKg: "18.5",
+                grossWeightKg: "20.0",
+              },
+            ],
+          }),
+        },
+      );
+      setCsvPreview(res.data.csv);
+      setStatusMsg(`패킹 리스트 생성 완료 (총 중량 ${res.data.totalGrossWeightKg} kg)`);
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : "패킹 리스트 생성 실패");
+    }
+  }
+
   return (
     <DesktopShell>
-      <div className="max-w-4xl space-y-4">
+      <div className="max-w-5xl space-y-6">
         <h1 className="text-xl font-bold">12개 거점 사간이동(STO) · 보세 · 수출 패킹</h1>
-        <section className="p-4 rounded-lg border border-[var(--wms-border)] bg-[var(--wms-card)] text-sm space-y-2">
-          <p>
-            국내외 7개 제조공장과 해외 5개국 판매법인 간 사간이동(<code>/api/v1/transfers</code>)의 출발(<code>IN_TRANSIT</code>)부터
-            보세창고 도착 입고(<code>RECEIVED</code>), 수출 패킹 리스트(<code>/api/v1/labels/packing-list</code>)까지 일괄 추적한다.
-          </p>
+
+        <section className="p-4 rounded-lg border border-[var(--wms-border)] bg-[var(--wms-card)] space-y-2 text-sm">
+          <h2 className="font-semibold">사간이동(STO) 현황 (/api/v1/transfers)</h2>
+          {transfers.length === 0 ? (
+            <p className="text-xs text-[var(--wms-muted)]">
+              등록된 사간이동이 없거나 인증 토큰이 필요합니다.
+            </p>
+          ) : (
+            <ul className="divide-y divide-[var(--wms-border)]">
+              {transfers.map((t) => (
+                <li key={t.id} className="py-2 flex items-center justify-between">
+                  <span className="font-medium">
+                    {t.stoNo} {t.customsDocNo ? `(${t.customsDocNo})` : ""}
+                  </span>
+                  <span className="text-xs px-2 py-0.5 rounded bg-slate-200 text-slate-800">
+                    {t.status}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
         </section>
+
+        <form
+          onSubmit={handleGeneratePackingList}
+          className="p-4 rounded-lg border border-[var(--wms-border)] bg-[var(--wms-card)] space-y-3 text-sm"
+        >
+          <h2 className="font-semibold">수출 패킹 리스트 생성 (/api/v1/labels/packing-list)</h2>
+          <div className="flex gap-2">
+            <input
+              value={invoiceNo}
+              onChange={(e) => setInvoiceNo(e.target.value)}
+              placeholder="인보이스 번호"
+              className="flex-1 px-3 py-2 rounded border border-[var(--wms-border)] bg-transparent"
+            />
+            <button
+              type="submit"
+              className="px-4 py-2 rounded bg-[#1976d2] text-white font-semibold"
+            >
+              CSV 생성
+            </button>
+          </div>
+          {statusMsg && <p className="text-xs text-sky-600">{statusMsg}</p>}
+          {csvPreview && (
+            <pre className="p-3 rounded bg-slate-900 text-emerald-300 text-xs overflow-x-auto">
+              {csvPreview}
+            </pre>
+          )}
+        </form>
       </div>
     </DesktopShell>
   );

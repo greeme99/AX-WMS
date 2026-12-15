@@ -585,5 +585,91 @@ async fn http_e2e_full_wms_lifecycle() {
         .unwrap();
     assert_eq!(outbox_cnt, 4); // GR + GI + STO + ADJUSTMENT
 
+    // [8] QMS 품질 Hold (2 EA 격리 + 중복 멱등) → Release (2 EA 복원)
+    let hold_ev_id = Uuid::new_v4();
+    let qms_case_id = Uuid::new_v4();
+    let hold_payload = json!({
+        "specversion": "1.0",
+        "id": hold_ev_id,
+        "source": "urn:ax:qms",
+        "type": "com.ax.qms.hold.placed.v1",
+        "time": Utc::now(),
+        "data": {
+            "companyCode": "AX",
+            "warehouseId": wh_dst_id,
+            "locationId": loc_dst_id,
+            "itemId": item_id,
+            "lotNo": "LOT-1",
+            "uom": "EA",
+            "quantity": "2",
+            "qmsCaseId": qms_case_id
+        }
+    });
+    let r_hold: Value = http
+        .post(format!("{base}/api/v1/internal/events/qms-hold-placed"))
+        .header("x-internal-event-secret", "e2e-secret")
+        .json(&hold_payload)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(r_hold["data"], "APPLIED");
+
+    // 동일 이벤트 재전송 → 멱등 NOOP
+    let r_hold_dup: Value = http
+        .post(format!("{base}/api/v1/internal/events/qms-hold-placed"))
+        .header("x-internal-event-secret", "e2e-secret")
+        .json(&hold_payload)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(r_hold_dup["data"], "NOOP_DUPLICATE_EVENT");
+
+    // Hold 해제 → 가용재고 복원
+    let r_rel: Value = http
+        .post(format!("{base}/api/v1/internal/events/qms-hold-released"))
+        .header("x-internal-event-secret", "e2e-secret")
+        .json(&json!({
+            "specversion": "1.0",
+            "id": Uuid::new_v4(),
+            "source": "urn:ax:qms",
+            "type": "com.ax.qms.hold.released.v1",
+            "time": Utc::now(),
+            "data": {
+                "companyCode": "AX",
+                "warehouseId": wh_dst_id,
+                "locationId": loc_dst_id,
+                "itemId": item_id,
+                "lotNo": "LOT-1",
+                "uom": "EA",
+                "quantity": "2",
+                "qmsCaseId": qms_case_id
+            }
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(r_rel["data"], "APPLIED");
+
+    let stock_dst: Value = http
+        .get(format!("{base}/api/v1/stock?warehouseId={wh_dst_id}"))
+        .bearer_auth(&t_viewer)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(stock_dst["data"][0]["hold"], "0");
+    assert_eq!(stock_dst["data"][0]["available"], "3.000");
+
     db.cleanup().await;
 }

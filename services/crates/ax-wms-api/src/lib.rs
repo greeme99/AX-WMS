@@ -210,6 +210,14 @@ pub fn build_router(state: AppState) -> Router {
             post(handlers::events::erp_shipment_instruction_cancelled),
         )
         .route(
+            "/api/v1/internal/events/qms-hold-placed",
+            post(handlers::events::qms_hold_placed),
+        )
+        .route(
+            "/api/v1/internal/events/qms-hold-released",
+            post(handlers::events::qms_hold_released),
+        )
+        .route(
             "/api/v1/internal/sync/mdm-snapshot",
             post(handlers::events::trigger_mdm_snapshot_pull),
         )

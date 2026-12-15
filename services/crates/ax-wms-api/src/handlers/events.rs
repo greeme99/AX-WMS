@@ -232,3 +232,147 @@ pub async fn trigger_mdm_snapshot_pull(
     let summary = pull_mdm_snapshot(pool, &url, &state.internal_event_secret).await?;
     Ok(Json(ApiResponse::ok(summary)))
 }
+
+/// QMS 품질 보류/해제 페이로드 (`ADR-016` 소비-only: QMS가 판정 Owner, WMS는 Hold 실행).
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QmsQualityHoldPayload {
+    pub company_code: String,
+    pub warehouse_id: Uuid,
+    pub location_id: Uuid,
+    pub item_id: Uuid,
+    #[serde(default)]
+    pub lot_no: String,
+    pub uom: String,
+    pub quantity: Decimal,
+    pub qms_case_id: Uuid,
+}
+
+/// QMS 품질 Hold 실행 (`POST /api/v1/internal/events/qms-hold-placed`).
+pub async fn qms_hold_placed(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(event): Json<CloudEvent<QmsQualityHoldPayload>>,
+) -> Result<Json<ApiResponse<SyncDecision>>, ProblemDetails> {
+    apply_qms_hold_delta(state, headers, event, true).await
+}
+
+/// QMS 품질 Hold 해제 (`POST /api/v1/internal/events/qms-hold-released`).
+pub async fn qms_hold_released(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(event): Json<CloudEvent<QmsQualityHoldPayload>>,
+) -> Result<Json<ApiResponse<SyncDecision>>, ProblemDetails> {
+    apply_qms_hold_delta(state, headers, event, false).await
+}
+
+async fn apply_qms_hold_delta(
+    state: AppState,
+    headers: HeaderMap,
+    event: CloudEvent<QmsQualityHoldPayload>,
+    is_place: bool,
+) -> Result<Json<ApiResponse<SyncDecision>>, ProblemDetails> {
+    state.verify_internal(&headers)?;
+    let pool = state.require_pool()?;
+    if event.data.quantity <= Decimal::ZERO {
+        return Err(ProblemDetails::bad_request("hold quantity must be positive"));
+    }
+
+    let payload_hash = hash_payload(&event.data)?;
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| ProblemDetails::internal("failed to start transaction"))?;
+
+    let inserted = sqlx::query(
+        "INSERT INTO wms.processed_events (event_id, event_type, event_source, business_key, payload_hash) \
+         VALUES ($1, $2, $3, $4, $5) ON CONFLICT (event_id) DO NOTHING",
+    )
+    .bind(event.id)
+    .bind(&event.event_type)
+    .bind(&event.source)
+    .bind(event.data.qms_case_id.to_string())
+    .bind(&payload_hash)
+    .execute(&mut *tx)
+    .await
+    .map_err(|_| ProblemDetails::internal("failed to record processed event"))?;
+
+    if inserted.rows_affected() == 0 {
+        tx.commit().await.ok();
+        return Ok(Json(ApiResponse::ok(SyncDecision::NoopDuplicateEvent)));
+    }
+
+    let bal: Option<(Uuid, Decimal, Decimal, Decimal, i32)> = sqlx::query_as(
+        "SELECT b.id, b.on_hand, b.allocated, b.hold, b.version \
+         FROM wms.stock_balances b \
+         JOIN wms.warehouses w ON w.id = b.warehouse_id \
+         WHERE w.company_code = $1 AND b.warehouse_id = $2 AND b.location_id = $3 \
+           AND b.item_id = $4 AND b.lot_no = $5 AND b.uom = $6 \
+         FOR UPDATE OF b",
+    )
+    .bind(&event.data.company_code)
+    .bind(event.data.warehouse_id)
+    .bind(event.data.location_id)
+    .bind(event.data.item_id)
+    .bind(event.data.lot_no.trim())
+    .bind(event.data.uom.trim())
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|_| ProblemDetails::internal("failed to lock stock balance"))?;
+
+    let (bal_id, on_hand, allocated, hold, ver) =
+        bal.ok_or_else(|| ProblemDetails::bad_request("target stock balance not found"))?;
+
+    let (next_hold, movement_type, ledger_qty) = if is_place {
+        let available = on_hand - allocated - hold;
+        if available < event.data.quantity {
+            return Err(ProblemDetails::unprocessable(
+                "insufficient available stock for quality hold",
+            ));
+        }
+        (hold + event.data.quantity, "QUALITY_HOLD", -event.data.quantity)
+    } else {
+        if hold < event.data.quantity {
+            return Err(ProblemDetails::unprocessable(
+                "release quantity exceeds current hold quantity",
+            ));
+        }
+        (hold - event.data.quantity, "QUALITY_RELEASE", event.data.quantity)
+    };
+
+    sqlx::query(
+        "UPDATE wms.stock_balances SET hold = $1, version = version + 1, updated_at = NOW() \
+         WHERE id = $2 AND version = $3",
+    )
+    .bind(next_hold)
+    .bind(bal_id)
+    .bind(ver)
+    .execute(&mut *tx)
+    .await
+    .map_err(|_| ProblemDetails::conflict("stock balance version conflict"))?;
+
+    sqlx::query(
+        "INSERT INTO wms.stock_ledger_entries \
+         (id, warehouse_id, location_id, item_id, lot_no, uom, movement_type, quantity, balance_after, reference_type, reference_id) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'QMS_HOLD', $10)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(event.data.warehouse_id)
+    .bind(event.data.location_id)
+    .bind(event.data.item_id)
+    .bind(event.data.lot_no.trim())
+    .bind(event.data.uom.trim())
+    .bind(movement_type)
+    .bind(ledger_qty)
+    .bind(on_hand)
+    .bind(event.data.qms_case_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(|_| ProblemDetails::internal("failed to append quality hold ledger"))?;
+
+    tx.commit()
+        .await
+        .map_err(|_| ProblemDetails::internal("failed to commit quality hold"))?;
+
+    Ok(Json(ApiResponse::ok(SyncDecision::Applied)))
+}
