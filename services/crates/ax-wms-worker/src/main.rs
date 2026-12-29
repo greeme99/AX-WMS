@@ -11,6 +11,8 @@ use uuid::Uuid;
 struct WorkerConfig {
     goods_issue_url: Option<String>,
     warehouse_sync_url: Option<String>,
+    material_issue_url: Option<String>,
+    sto_dispatched_url: Option<String>,
     archive_url: Option<String>,
     internal_secret: String,
 }
@@ -102,6 +104,26 @@ async fn relay_business_outbox(pool: &PgPool, http: &reqwest::Client, cfg: &Work
         )
         .await;
     }
+    if let Some(url) = cfg.material_issue_url.as_deref().filter(|u| !u.is_empty()) {
+        relay_event_type(
+            pool,
+            http,
+            &cfg.internal_secret,
+            "com.ax.wms.material-issue.recorded.v1",
+            url,
+        )
+        .await;
+    }
+    if let Some(url) = cfg.sto_dispatched_url.as_deref().filter(|u| !u.is_empty()) {
+        relay_event_type(
+            pool,
+            http,
+            &cfg.internal_secret,
+            "com.ax.wms.sto.dispatched.v1",
+            url,
+        )
+        .await;
+    }
 }
 
 async fn relay_archive_outbox(pool: &PgPool, http: &reqwest::Client, cfg: &WorkerConfig) {
@@ -163,6 +185,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let cfg = WorkerConfig {
         goods_issue_url: env::var("OUTBOX_HTTP_GOODS_ISSUE_URL").ok(),
         warehouse_sync_url: env::var("OUTBOX_HTTP_WAREHOUSE_SYNC_URL").ok(),
+        material_issue_url: env::var("OUTBOX_HTTP_MATERIAL_ISSUE_URL").ok(),
+        sto_dispatched_url: env::var("OUTBOX_HTTP_STO_DISPATCHED_URL").ok(),
         archive_url: env::var("ARCHIVE_URL").ok(),
         internal_secret: env::var("INTERNAL_EVENT_SECRET")
             .unwrap_or_else(|_| "ax-internal-dev-secret".to_string()),

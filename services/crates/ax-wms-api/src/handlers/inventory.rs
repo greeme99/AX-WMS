@@ -379,3 +379,59 @@ pub async fn get_stock_snapshot(
         items,
     })))
 }
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LedgerQuery {
+    pub warehouse_id: Option<Uuid>,
+    pub item_id: Option<Uuid>,
+    pub movement_type: Option<String>,
+}
+
+#[derive(Debug, Serialize, FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct StockLedgerRow {
+    pub id: Uuid,
+    pub warehouse_id: Uuid,
+    pub location_id: Uuid,
+    pub item_id: Uuid,
+    pub lot_no: String,
+    pub uom: String,
+    pub movement_type: String,
+    pub quantity: Decimal,
+    pub balance_after: Decimal,
+    pub reference_type: String,
+    pub reference_id: Uuid,
+    pub occurred_at: DateTime<Utc>,
+}
+
+/// Append-only 재고 이동 원장 조회 (`GET /api/v1/inventory/ledger`).
+pub async fn list_stock_ledger(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<LedgerQuery>,
+) -> Result<Json<ApiResponse<Vec<StockLedgerRow>>>, ProblemDetails> {
+    let ctx = state.authenticate(&headers, WmsRole::Viewer, false).await?;
+    let pool = state.require_pool()?;
+
+    let rows: Vec<StockLedgerRow> = sqlx::query_as(
+        "SELECT l.id, l.warehouse_id, l.location_id, l.item_id, l.lot_no, l.uom, \
+                l.movement_type, l.quantity, l.balance_after, l.reference_type, l.reference_id, l.occurred_at \
+         FROM wms.stock_ledger_entries l \
+         JOIN wms.warehouses w ON w.id = l.warehouse_id \
+         WHERE w.company_code = $1 \
+           AND ($2::uuid IS NULL OR l.warehouse_id = $2) \
+           AND ($3::uuid IS NULL OR l.item_id = $3) \
+           AND ($4::text IS NULL OR l.movement_type = $4) \
+         ORDER BY l.occurred_at DESC LIMIT 200",
+    )
+    .bind(&ctx.company_code)
+    .bind(q.warehouse_id)
+    .bind(q.item_id)
+    .bind(&q.movement_type)
+    .fetch_all(pool)
+    .await
+    .map_err(|_| ProblemDetails::internal("failed to list stock ledger"))?;
+
+    Ok(Json(ApiResponse::ok(rows)))
+}

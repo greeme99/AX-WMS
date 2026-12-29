@@ -289,3 +289,179 @@ pub async fn approve_cycle_count(
 
     Ok(Json(ApiResponse::ok(posted)))
 }
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DirectAdjustmentRequest {
+    pub warehouse_id: Uuid,
+    pub location_id: Uuid,
+    pub item_id: Uuid,
+    #[serde(default)]
+    pub lot_no: String,
+    pub uom: String,
+    pub delta: Decimal,
+    pub reason: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DirectAdjustmentResponse {
+    pub adjustment_id: Uuid,
+    pub qty_before: Decimal,
+    pub delta: Decimal,
+    pub qty_after: Decimal,
+}
+
+/// 직접 재고조정 (`POST /api/v1/adjustments`, `wms:approver` 이상 필수, 음수재고 차단).
+pub async fn create_direct_adjustment(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<DirectAdjustmentRequest>,
+) -> Result<(StatusCode, Json<ApiResponse<DirectAdjustmentResponse>>), ProblemDetails> {
+    let ctx = state.authenticate(&headers, WmsRole::Approver, true).await?;
+    let pool = state.require_pool()?;
+
+    if req.delta == Decimal::ZERO {
+        return Err(ProblemDetails::bad_request("delta cannot be zero"));
+    }
+    if req.reason.trim().is_empty() {
+        return Err(ProblemDetails::bad_request("reason is required"));
+    }
+
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| ProblemDetails::internal("failed to start transaction"))?;
+
+    let wh_ok: Option<String> =
+        sqlx::query_scalar("SELECT company_code FROM wms.warehouses WHERE id = $1")
+            .bind(req.warehouse_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(|_| ProblemDetails::internal("failed to verify warehouse"))?;
+    let wh_company = wh_ok.ok_or_else(|| ProblemDetails::bad_request("warehouse not found"))?;
+    ctx.require_company(&wh_company)?;
+
+    let cur: Option<(Uuid, Decimal, Decimal, Decimal, i32)> = sqlx::query_as(
+        "SELECT id, on_hand, allocated, hold, version FROM wms.stock_balances \
+         WHERE warehouse_id = $1 AND location_id = $2 AND item_id = $3 AND lot_no = $4 AND uom = $5 \
+         FOR UPDATE",
+    )
+    .bind(req.warehouse_id)
+    .bind(req.location_id)
+    .bind(req.item_id)
+    .bind(req.lot_no.trim())
+    .bind(req.uom.trim())
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|_| ProblemDetails::internal("failed to lock stock balance"))?;
+
+    let (qty_before, allocated, hold) = match cur {
+        Some((_id, oh, alloc, h, _v)) => (oh, alloc, h),
+        None => (Decimal::ZERO, Decimal::ZERO, Decimal::ZERO),
+    };
+    let qty_after = qty_before + req.delta;
+    if qty_after < Decimal::ZERO || qty_after < allocated + hold {
+        return Err(ProblemDetails::unprocessable(
+            "adjustment would result in negative available stock",
+        ));
+    }
+
+    sqlx::query(
+        "INSERT INTO wms.stock_balances (id, warehouse_id, location_id, item_id, lot_no, uom, on_hand) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7) \
+         ON CONFLICT (warehouse_id, location_id, item_id, lot_no, uom) \
+         DO UPDATE SET on_hand = $7, version = wms.stock_balances.version + 1, updated_at = NOW()",
+    )
+    .bind(Uuid::new_v4())
+    .bind(req.warehouse_id)
+    .bind(req.location_id)
+    .bind(req.item_id)
+    .bind(req.lot_no.trim())
+    .bind(req.uom.trim())
+    .bind(qty_after)
+    .execute(&mut *tx)
+    .await
+    .map_err(|_| ProblemDetails::internal("failed to update stock balance"))?;
+
+    let adj_id = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO wms.stock_adjustments \
+         (id, warehouse_id, location_id, item_id, lot_no, uom, delta, qty_before, qty_after, reason, approved_by) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+    )
+    .bind(adj_id)
+    .bind(req.warehouse_id)
+    .bind(req.location_id)
+    .bind(req.item_id)
+    .bind(req.lot_no.trim())
+    .bind(req.uom.trim())
+    .bind(req.delta)
+    .bind(qty_before)
+    .bind(qty_after)
+    .bind(req.reason.trim())
+    .bind(&ctx.sub)
+    .execute(&mut *tx)
+    .await
+    .map_err(|_| ProblemDetails::internal("failed to insert stock adjustment"))?;
+
+    sqlx::query(
+        "INSERT INTO wms.stock_ledger_entries \
+         (id, warehouse_id, location_id, item_id, lot_no, uom, movement_type, quantity, balance_after, reference_type, reference_id) \
+         VALUES ($1, $2, $3, $4, $5, $6, 'DIRECT_ADJUSTMENT', $7, $8, 'ADJUSTMENT', $9)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(req.warehouse_id)
+    .bind(req.location_id)
+    .bind(req.item_id)
+    .bind(req.lot_no.trim())
+    .bind(req.uom.trim())
+    .bind(req.delta)
+    .bind(qty_after)
+    .bind(adj_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(|_| ProblemDetails::internal("failed to append adjustment ledger"))?;
+
+    insert_outbox_tx(
+        &mut tx,
+        "com.ax.wms.stock.adjusted.v1",
+        Some(adj_id.to_string()),
+        &serde_json::json!({
+            "adjustmentId": adj_id,
+            "companyCode": ctx.company_code,
+            "warehouseId": req.warehouse_id,
+            "locationId": req.location_id,
+            "itemId": req.item_id,
+            "delta": req.delta,
+            "qtyAfter": qty_after,
+            "reason": req.reason.trim(),
+        }),
+    )
+    .await?;
+
+    record_audit_tx(
+        &mut tx,
+        &ctx.sub,
+        &ctx.company_code,
+        "DIRECT_ADJUSTMENT_POSTED",
+        "stock_adjustment",
+        Some(&adj_id.to_string()),
+        None,
+    )
+    .await?;
+
+    tx.commit()
+        .await
+        .map_err(|_| ProblemDetails::internal("failed to commit direct adjustment"))?;
+
+    Ok((
+        StatusCode::CREATED,
+        Json(ApiResponse::ok(DirectAdjustmentResponse {
+            adjustment_id: adj_id,
+            qty_before,
+            delta: req.delta,
+            qty_after,
+        })),
+    ))
+}

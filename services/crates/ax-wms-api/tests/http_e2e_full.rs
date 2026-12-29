@@ -671,5 +671,94 @@ async fn http_e2e_full_wms_lifecycle() {
     assert_eq!(stock_dst["data"][0]["hold"], "0");
     assert_eq!(stock_dst["data"][0]["available"], "3.000");
 
+    // [9] 직접 재고조정(approver) · 원장 조회 · Outbox 관측 · EHS 규제 소비 · PDF 라벨
+    let adj: Value = http
+        .post(format!("{base}/api/v1/adjustments"))
+        .bearer_auth(&t_approver)
+        .json(&json!({
+            "warehouseId": wh_dst_id,
+            "locationId": loc_dst_id,
+            "itemId": item_id,
+            "lotNo": "LOT-1",
+            "uom": "EA",
+            "delta": "2",
+            "reason": "Found extra units"
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(adj["data"]["qtyAfter"], "5.000");
+
+    let ledger: Value = http
+        .get(format!("{base}/api/v1/inventory/ledger?warehouseId={wh_dst_id}"))
+        .bearer_auth(&t_viewer)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(!ledger["data"].as_array().unwrap().is_empty());
+
+    let ob_health: Value = http
+        .get(format!("{base}/api/v1/health/outbox"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(ob_health["data"]["dlq"], 0);
+    assert!(ob_health["data"]["pending"].as_i64().unwrap() >= 7);
+
+    let ehs_res: Value = http
+        .post(format!("{base}/api/v1/internal/events/ehs-chemical-regulated"))
+        .header("x-internal-event-secret", "e2e-secret")
+        .json(&json!({
+            "specversion": "1.0",
+            "id": Uuid::new_v4(),
+            "source": "urn:ax:ehs",
+            "type": "com.ax.ehs.chemical.regulated.v1",
+            "time": Utc::now(),
+            "data": {
+                "companyCode": "AX",
+                "itemId": item_id,
+                "casNo": "12190-79-3",
+                "ghsCodes": ["GHS02", "GHS07"],
+                "hazmatFlag": true,
+                "maxSocPct": "50.00",
+                "regulations": {"rohs": true, "reach": true}
+            }
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(ehs_res["data"], "APPLIED");
+
+    let pdf_resp = http
+        .post(format!("{base}/api/v1/labels/pdf"))
+        .bearer_auth(&t_operator)
+        .json(&json!({
+            "template": "LG_STD",
+            "itemCode": "BAT-21700",
+            "itemName": "Cell",
+            "lotNo": "LOT-1",
+            "quantity": "5",
+            "uom": "EA",
+            "warehouseCode": "WH-US-HUB"
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(pdf_resp.status(), 200);
+    let pdf_bytes = pdf_resp.bytes().await.unwrap();
+    assert!(pdf_bytes.starts_with(b"%PDF-1.4\n"));
+
     db.cleanup().await;
 }

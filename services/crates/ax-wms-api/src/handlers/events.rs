@@ -376,3 +376,83 @@ async fn apply_qms_hold_delta(
 
     Ok(Json(ApiResponse::ok(SyncDecision::Applied)))
 }
+
+/// AX-EHS 유해화학물질 규제 변경 이벤트 페이로드 (`com.ax.ehs.chemical.regulated.v1`).
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EhsChemicalRegulatedPayload {
+    pub company_code: String,
+    pub item_id: Uuid,
+    pub cas_no: Option<String>,
+    pub ghs_codes: Vec<String>,
+    #[serde(default)]
+    pub hazmat_flag: bool,
+    pub max_soc_pct: Option<Decimal>,
+    #[serde(default)]
+    pub regulations: serde_json::Value,
+}
+
+/// AX-EHS 유해화학물질 규제 판정 소비 (`POST /api/v1/internal/events/ehs-chemical-regulated`).
+pub async fn ehs_chemical_regulated(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(event): Json<CloudEvent<EhsChemicalRegulatedPayload>>,
+) -> Result<Json<ApiResponse<SyncDecision>>, ProblemDetails> {
+    state.verify_internal(&headers)?;
+    let pool = state.require_pool()?;
+    let payload_hash = hash_payload(&event.data)?;
+
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| ProblemDetails::internal("failed to start transaction"))?;
+
+    let inserted = sqlx::query(
+        "INSERT INTO wms.processed_events (event_id, event_type, event_source, business_key, payload_hash) \
+         VALUES ($1, $2, $3, $4, $5) ON CONFLICT (event_id) DO NOTHING",
+    )
+    .bind(event.id)
+    .bind(&event.event_type)
+    .bind(&event.source)
+    .bind(event.data.item_id.to_string())
+    .bind(&payload_hash)
+    .execute(&mut *tx)
+    .await
+    .map_err(|_| ProblemDetails::internal("failed to record processed event"))?;
+
+    if inserted.rows_affected() == 0 {
+        tx.commit().await.ok();
+        return Ok(Json(ApiResponse::ok(SyncDecision::NoopDuplicateEvent)));
+    }
+
+    let rules = serde_json::json!({
+        "ehs": {
+            "casNo": event.data.cas_no,
+            "ghsCodes": event.data.ghs_codes,
+            "maxSocPct": event.data.max_soc_pct,
+            "regulations": event.data.regulations,
+        }
+    });
+
+    sqlx::query(
+        "INSERT INTO wms.item_wms_profiles (item_id, company_code, hazmat_flag, storage_rules) \
+         VALUES ($1, $2, $3, $4) \
+         ON CONFLICT (item_id) DO UPDATE SET \
+         hazmat_flag = EXCLUDED.hazmat_flag, \
+         storage_rules = wms.item_wms_profiles.storage_rules || EXCLUDED.storage_rules, \
+         updated_at = NOW()",
+    )
+    .bind(event.data.item_id)
+    .bind(&event.data.company_code)
+    .bind(event.data.hazmat_flag)
+    .bind(rules)
+    .execute(&mut *tx)
+    .await
+    .map_err(|_| ProblemDetails::internal("failed to apply EHS chemical regulation"))?;
+
+    tx.commit()
+        .await
+        .map_err(|_| ProblemDetails::internal("failed to commit EHS chemical regulation"))?;
+
+    Ok(Json(ApiResponse::ok(SyncDecision::Applied)))
+}

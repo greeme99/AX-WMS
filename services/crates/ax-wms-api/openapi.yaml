@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: AX-WMS API (Rust & Crate Hybrid Edition)
-  version: 1.6.0
+  version: 1.7.0
   description: >
     글로벌 12개 거점 제조·유통 통합 AX-WMS 계약.
     기존 G1~G3 API 100% 승계 + 하이브리드 확장(12거점/위험물 SoC/라벨/PDA).
@@ -14,6 +14,8 @@ paths:
     get: { summary: Liveness 프로브, responses: { "200": { description: OK } } }
   /api/v1/health/ready:
     get: { summary: Readiness 및 PostgreSQL 확인, responses: { "200": { description: OK } } }
+  /api/v1/health/outbox:
+    get: { summary: Outbox 미발행·DLQ·미아카이브 관측 지표, responses: { "200": { description: OK } } }
   /api/v1/pda/ping:
     get: { summary: 산업용 PDA 경량 연결 확인, responses: { "200": { description: OK } } }
   /api/v1/pda/moves:
@@ -30,6 +32,8 @@ paths:
     get: { summary: 재고 잔량 조회, security: [{ bearerAuth: [] }], responses: { "200": { description: OK } } }
   /api/v1/stock/snapshot:
     get: { summary: PP/MRP·ERP용 현시점 재고 Snapshot 조회, security: [{ bearerAuth: [] }], responses: { "200": { description: OK } } }
+  /api/v1/inventory/ledger:
+    get: { summary: Append-only 재고 이동 원장 조회, security: [{ bearerAuth: [] }], responses: { "200": { description: OK } } }
   /api/v1/goods-receipts:
     post: { summary: 입고 등록 (Idempotency-Key · SoC 구역 검증), security: [{ bearerAuth: [] }], responses: { "201": { description: Created } } }
   /api/v1/goods-receipts/{id}:
@@ -50,6 +54,8 @@ paths:
     post: { summary: 재고 실사 등록, security: [{ bearerAuth: [] }], responses: { "201": { description: Created } } }
   /api/v1/cycle-counts/{id}/approve:
     post: { summary: 실사 승인 및 조정 확정 (wms:approver, Outbox stock.adjusted.v1), security: [{ bearerAuth: [] }], responses: { "200": { description: OK } } }
+  /api/v1/adjustments:
+    post: { summary: 직접 재고조정 (wms:approver, 음수재고 차단, Outbox stock.adjusted.v1), security: [{ bearerAuth: [] }], responses: { "201": { description: Created } } }
   /api/v1/labels:
     get: { summary: 납품 라벨·패킹 리스트 출력 이력 조회, security: [{ bearerAuth: [] }], responses: { "200": { description: OK } } }
   /api/v1/labels/zpl:
@@ -100,6 +106,8 @@ paths:
     post: { summary: QMS 품질 Hold 실행 (소비-only, FOR UPDATE), responses: { "200": { description: OK } } }
   /api/v1/internal/events/qms-hold-released:
     post: { summary: QMS 품질 Hold 해제 (소비-only, FOR UPDATE), responses: { "200": { description: OK } } }
+  /api/v1/internal/events/ehs-chemical-regulated:
+    post: { summary: AX-EHS 유해화학물질 규제 판정 소비 (item_wms_profiles 자동 반영), responses: { "200": { description: OK } } }
   /api/v1/internal/sync/mdm-snapshot:
     post: { summary: MDM Snapshot Pull 부트스트랩 트리거 (STD-ARC-13), responses: { "200": { description: OK } } }
   /api/v1/internal/warehouses/snapshot:

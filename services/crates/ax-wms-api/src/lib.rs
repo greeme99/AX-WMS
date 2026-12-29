@@ -48,6 +48,30 @@ async fn pda_ping() -> Json<ApiResponse<serde_json::Value>> {
     })))
 }
 
+/// Outbox 관측 지표 (미발행 · 재시도 초과 DLQ · 미아카이브 건수).
+async fn health_outbox(
+    State(state): State<AppState>,
+) -> Result<Json<ApiResponse<serde_json::Value>>, wms_core::problem::ProblemDetails> {
+    let pool = state.require_pool()?;
+    let (pending, dlq, unarchived): (i64, i64, i64) = sqlx::query_as(
+        "SELECT \
+            COUNT(*) FILTER (WHERE published_at IS NULL AND attempts < 10), \
+            COUNT(*) FILTER (WHERE published_at IS NULL AND attempts >= 10), \
+            COUNT(*) FILTER (WHERE archived_at IS NULL) \
+         FROM wms.outbox",
+    )
+    .fetch_one(pool)
+    .await
+    .map_err(|_| wms_core::problem::ProblemDetails::internal("failed to query outbox metrics"))?;
+
+    Ok(Json(ApiResponse::ok(serde_json::json!({
+        "pending": pending,
+        "dlq": dlq,
+        "unarchived": unarchived,
+        "timestampUtc": Utc::now().to_rfc3339(),
+    }))))
+}
+
 fn build_cors_layer() -> CorsLayer {
     let origins_raw = env::var("CORS_ALLOWED_ORIGINS")
         .unwrap_or_else(|_| "http://localhost:3002,http://localhost:3010".to_string());
@@ -79,6 +103,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/health", get(health_ready))
         .route("/api/v1/health/live", get(health_ready))
         .route("/api/v1/health/ready", get(health_ready))
+        .route("/api/v1/health/outbox", get(health_outbox))
         .route("/api/v1/pda/ping", get(pda_ping))
         .route("/api/v1/pda/moves", post(handlers::pda::pda_location_move))
         .route("/api/v1/pda/quick-count", post(handlers::pda::pda_quick_count))
@@ -95,6 +120,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/v1/stock/snapshot",
             get(handlers::inventory::get_stock_snapshot),
+        )
+        .route(
+            "/api/v1/inventory/ledger",
+            get(handlers::inventory::list_stock_ledger),
         )
         // 입고
         .route(
@@ -142,6 +171,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/v1/cycle-counts/:id/approve",
             post(handlers::control::approve_cycle_count),
+        )
+        .route(
+            "/api/v1/adjustments",
+            post(handlers::control::create_direct_adjustment),
         )
         // 라벨 · 패킹 리스트 · 랙 시각화
         .route("/api/v1/labels", get(handlers::labels::list_label_history))
@@ -227,6 +260,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/v1/internal/events/qms-hold-released",
             post(handlers::events::qms_hold_released),
+        )
+        .route(
+            "/api/v1/internal/events/ehs-chemical-regulated",
+            post(handlers::events::ehs_chemical_regulated),
         )
         .route(
             "/api/v1/internal/sync/mdm-snapshot",
