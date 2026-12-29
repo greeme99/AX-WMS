@@ -2,7 +2,8 @@
 
 use crate::state::AppState;
 use axum::extract::State;
-use axum::http::HeaderMap;
+use axum::http::{header, HeaderMap, StatusCode};
+use axum::response::IntoResponse;
 use axum::Json;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -13,8 +14,8 @@ use wms_core::auth::WmsRole;
 use wms_core::problem::ProblemDetails;
 use wms_core::ApiResponse;
 use wms_label::{
-    render_packing_list, render_zpl_label, PackingListDocument, PackingListInput,
-    ShippingLabelInput,
+    render_packing_list, render_packing_list_pdf, render_pdf_label, render_zpl_label,
+    PackingListDocument, PackingListInput, ShippingLabelInput,
 };
 
 #[derive(Debug, Deserialize)]
@@ -137,4 +138,49 @@ pub async fn list_label_history(
     .map_err(|_| ProblemDetails::internal("failed to list label history"))?;
 
     Ok(Json(ApiResponse::ok(rows)))
+}
+
+/// 납품 라벨 PDF 다운로드 (`POST /api/v1/labels/pdf`, `application/pdf`).
+pub async fn generate_pdf_label(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<GenerateZplRequest>,
+) -> Result<impl IntoResponse, ProblemDetails> {
+    state.authenticate(&headers, WmsRole::Operator, true).await?;
+    let bytes = render_pdf_label(&req.label);
+    Ok((
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "application/pdf"),
+            (
+                header::CONTENT_DISPOSITION,
+                "inline; filename=\"shipping-label.pdf\"",
+            ),
+        ],
+        bytes,
+    ))
+}
+
+/// 수출 패킹 리스트 PDF 다운로드 (`POST /api/v1/labels/packing-list/pdf`, `application/pdf`).
+pub async fn generate_packing_list_pdf(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<GeneratePackingListRequest>,
+) -> Result<impl IntoResponse, ProblemDetails> {
+    state.authenticate(&headers, WmsRole::Operator, true).await?;
+    if req.packing.lines.is_empty() {
+        return Err(ProblemDetails::bad_request("packing list lines cannot be empty"));
+    }
+    let bytes = render_packing_list_pdf(&req.packing);
+    Ok((
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "application/pdf"),
+            (
+                header::CONTENT_DISPOSITION,
+                "inline; filename=\"export-packing-list.pdf\"",
+            ),
+        ],
+        bytes,
+    ))
 }

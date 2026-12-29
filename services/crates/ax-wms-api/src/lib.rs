@@ -80,6 +80,8 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/health/live", get(health_ready))
         .route("/api/v1/health/ready", get(health_ready))
         .route("/api/v1/pda/ping", get(pda_ping))
+        .route("/api/v1/pda/moves", post(handlers::pda::pda_location_move))
+        .route("/api/v1/pda/quick-count", post(handlers::pda::pda_quick_count))
         // 창고·로케이션 SSOT & 재고
         .route(
             "/api/v1/warehouses",
@@ -144,9 +146,14 @@ pub fn build_router(state: AppState) -> Router {
         // 라벨 · 패킹 리스트 · 랙 시각화
         .route("/api/v1/labels", get(handlers::labels::list_label_history))
         .route("/api/v1/labels/zpl", post(handlers::labels::generate_zpl_label))
+        .route("/api/v1/labels/pdf", post(handlers::labels::generate_pdf_label))
         .route(
             "/api/v1/labels/packing-list",
             post(handlers::labels::generate_packing_list),
+        )
+        .route(
+            "/api/v1/labels/packing-list/pdf",
+            post(handlers::labels::generate_packing_list_pdf),
         )
         .route("/api/v1/racks/map", get(handlers::racks::get_rack_map))
         // 하이브리드 도메인 (이원화 SKU, LOT/S/N 추적, Wave, 사간이동 STO)

@@ -7,6 +7,7 @@ pub mod inventory;
 pub mod labels;
 pub mod mes;
 pub mod outbound;
+pub mod pda;
 pub mod racks;
 pub mod sku_profile;
 pub mod traceability;

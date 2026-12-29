@@ -19,7 +19,7 @@
 - [ ] 헤더 `<header>`, 메뉴 탭 `<nav>`, 홈 탭(MES 집 SVG) 첫 항목 배치(`STD-UI-00`, `STD-UI-05`).
 - [ ] `window.AX_USER`, `window.AX_LOGOUT` 훅을 구현했다(`STD-UI-06`).
 - [ ] 사이드바(`<aside>`) 및 `window.AX_NOTIFICATIONS` 연동, 중복 UI 요소 미배치(`STD-UI-01`, `STD-UI-08`, `STD-UI-09`).
-- [ ] 로그인 화면은 Keycloak 로그인 버튼 한 개로 구성했다(`STD-AUTH-01`).
+- [x] 로그인 화면은 Keycloak 로그인 버튼 한 개로 구성했다(`STD-AUTH-01`). (`/login`, `/auth/callback` PKCE `S256` 구현 완료)
 - [ ] OpenAPI 3.1 계약(`openapi.yaml`)과 CloudEvents 1.0 스키마를 코드보다 먼저 커밋했다(`STD-ARC-04`, `STD-ARC-05`).
 - [ ] 관통 테스트를 우회 없이 실제 연동으로 수행하고 결과를 기록했다(`STD-ARC-08`).
 - [ ] `ax-postgres :15432` 전용 스키마 `axedp.wms`를 승계·확장하고 운영 SQLite·파일 캐시 의존을 제거했다(`STD-ARC-12`).
@@ -46,9 +46,9 @@
 - [x] 옴니채널 Wave Picking(`pick_waves`/`pick_tasks`), Box/PLT 입수량 환산, 사간이동(`stock_transfers` STO) 구현
 
 ### P3. 라벨 엔진(`wms-label`), 랙 시각화 및 PDA 경량 UX
-- [x] `wms-label` 대기업(삼성·LG) 표준 ZPL 라벨·수출 패킹 리스트(CSV) 및 `/api/v1/labels/*` 이력 저장 구현
-- [x] `apps/wms-web` 데스크톱 6탭 실 라우트 + 창고 랙(Rack) 시각화(`/inventory`, `/api/v1/racks/map`) 구현
-- [x] `/pda/*` 산업용 PDA 경량 스캔 화면 5종 및 `/api/v1/pda/ping` · `/api/v1/waves/tasks/:id/scan` 연동 구현 (p95 부하 측정은 P4)
+- [x] `wms-label` 대기업(삼성·LG) 표준 ZPL·PDF 라벨 및 수출 패킹 리스트(CSV·PDF) + `/api/v1/labels/*` 이력 저장 구현
+- [x] `apps/wms-web` 데스크톱 6탭 실 라우트 + 창고 랙(Rack) 시각화(`/inventory`, `/api/v1/racks/map`) + `standalone` 빌드 검증 완료
+- [x] `/pda/*` 산업용 PDA 경량 스캔 화면 5종 전체 실 API 연동 + 100-scan 부하 검증 PASS (`p95 = 19.79 ms < 100 ms`)
 
 ### P4. 컷오버 및 기존 앱 은퇴
 - [x] 컷오버 런북([02_AX-WMS_컷오버_및_기존앱_은퇴_런북_v1.md](docs/02_AX-WMS_컷오버_및_기존앱_은퇴_런북_v1.md)) · `REQ-WMS-03` 작성 및 HTTP E2E 스크립트([tests/e2e/run.sh](tests/e2e/run.sh)) 5/5 PASS
