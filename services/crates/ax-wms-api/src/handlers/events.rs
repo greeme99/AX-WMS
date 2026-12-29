@@ -13,8 +13,9 @@ use wms_core::idempotency::hash_payload;
 use wms_core::problem::ProblemDetails;
 use wms_core::ApiResponse;
 use wms_master_sync::{
-    apply_mdm_item_deactivated, apply_mdm_item_upsert, apply_mdm_plant_upsert, pull_mdm_snapshot,
-    MdmItemDeactivated, MdmItemUpsert, MdmPlantUpsert, SnapshotPullSummary, SyncDecision,
+    apply_mdm_item_deactivated, apply_mdm_item_upsert, apply_mdm_partner_upsert,
+    apply_mdm_plant_upsert, pull_mdm_snapshot, MdmItemDeactivated, MdmItemUpsert,
+    MdmPartnerUpsert, MdmPlantUpsert, SnapshotPullSummary, SyncDecision,
 };
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -455,4 +456,23 @@ pub async fn ehs_chemical_regulated(
         .map_err(|_| ProblemDetails::internal("failed to commit EHS chemical regulation"))?;
 
     Ok(Json(ApiResponse::ok(SyncDecision::Applied)))
+}
+
+/// MDM 거래처 생성/갱신 이벤트 수신 (`POST /api/v1/internal/events/mdm-partner-upserted`).
+pub async fn mdm_partner_upserted(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(event): Json<CloudEvent<MdmPartnerUpsert>>,
+) -> Result<Json<ApiResponse<SyncDecision>>, ProblemDetails> {
+    state.verify_internal(&headers)?;
+    let pool = state.require_pool()?;
+    let decision = apply_mdm_partner_upsert(
+        pool,
+        event.id,
+        &event.event_type,
+        &event.source,
+        &event.data,
+    )
+    .await?;
+    Ok(Json(ApiResponse::ok(decision)))
 }

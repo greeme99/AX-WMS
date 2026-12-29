@@ -15,14 +15,14 @@
 
 - [ ] 3장 레지스트리에 Rust + Next.js 전환 비고 및 `ax-wms-web` 확정을 반영했다.
 - [ ] Keycloak client(`ax-wms-web`, PKCE `S256`) 실로그인과 `wms:*` 역할 403 경계를 검증했다.
-- [ ] `apps/wms-web` 데스크톱 레이아웃에 `http://localhost:3010/ax-common.js` 한 줄을 추가했다(`STD-UI-07`).
-- [ ] 헤더 `<header>`, 메뉴 탭 `<nav>`, 홈 탭(MES 집 SVG) 첫 항목 배치(`STD-UI-00`, `STD-UI-05`).
-- [ ] `window.AX_USER`, `window.AX_LOGOUT` 훅을 구현했다(`STD-UI-06`).
-- [ ] 사이드바(`<aside>`) 및 `window.AX_NOTIFICATIONS` 연동, 중복 UI 요소 미배치(`STD-UI-01`, `STD-UI-08`, `STD-UI-09`).
+- [x] `apps/wms-web` 데스크톱 레이아웃에 `http://localhost:3010/ax-common.js` 한 줄을 추가했다(`STD-UI-07`).
+- [x] 헤더 `<header>`, 메뉴 탭 `<nav>`, 홈 탭(MES 집 SVG) 첫 항목 배치(`STD-UI-00`, `STD-UI-05`).
+- [x] `window.AX_USER`, `window.AX_LOGOUT` 훅을 구현했다(`STD-UI-06`).
+- [x] 사이드바(`<aside>`) 및 `window.AX_NOTIFICATIONS` 연동, 중복 UI 요소 미배치(`STD-UI-01`, `STD-UI-08`, `STD-UI-09`).
 - [x] 로그인 화면은 Keycloak 로그인 버튼 한 개로 구성했다(`STD-AUTH-01`). (`/login`, `/auth/callback` PKCE `S256` 구현 완료)
-- [ ] OpenAPI 3.1 계약(`openapi.yaml`)과 CloudEvents 1.0 스키마를 코드보다 먼저 커밋했다(`STD-ARC-04`, `STD-ARC-05`).
+- [x] OpenAPI 3.1 계약(`openapi.yaml`)과 CloudEvents 1.0 스키마를 코드보다 먼저 커밋했다(`STD-ARC-04`, `STD-ARC-05`).
 - [ ] 관통 테스트를 우회 없이 실제 연동으로 수행하고 결과를 기록했다(`STD-ARC-08`).
-- [ ] `ax-postgres :15432` 전용 스키마 `axedp.wms`를 승계·확장하고 운영 SQLite·파일 캐시 의존을 제거했다(`STD-ARC-12`).
+- [x] `ax-postgres :15432` 전용 스키마 `axedp.wms`를 승계·확장하고 운영 SQLite·파일 캐시 의존을 제거했다(`STD-ARC-12`).
 - [ ] 마스터데이터 SSOT 4대 불변식(`company_code=AX`, 이중 키, 멱등, `NOOP_STALE`, Snapshot Pull) 및 `scripts/verify-master-sync.sh` PASS(`STD-ARC-11`, `STD-ARC-13`).
 - [ ] `dev-standards.md` 9장 준수 현황표에 전환 결과를 반영했다(IMP 요청).
 

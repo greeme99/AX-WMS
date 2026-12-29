@@ -117,6 +117,7 @@ pub fn build_router(state: AppState) -> Router {
             get(handlers::inventory::list_locations).post(handlers::inventory::create_location),
         )
         .route("/api/v1/stock", get(handlers::inventory::list_stock))
+        .route("/api/v1/items", get(handlers::inventory::list_items))
         .route(
             "/api/v1/stock/snapshot",
             get(handlers::inventory::get_stock_snapshot),
@@ -163,10 +164,11 @@ pub fn build_router(state: AppState) -> Router {
             "/api/v1/outbound-orders/:id/goods-issues",
             post(handlers::outbound::confirm_goods_issue),
         )
-        // 실사·승인조정
+        // 실사·승인조정·감사로그
         .route(
             "/api/v1/cycle-counts",
-            post(handlers::control::create_cycle_count),
+            get(handlers::control::list_cycle_counts)
+                .post(handlers::control::create_cycle_count),
         )
         .route(
             "/api/v1/cycle-counts/:id/approve",
@@ -176,6 +178,7 @@ pub fn build_router(state: AppState) -> Router {
             "/api/v1/adjustments",
             post(handlers::control::create_direct_adjustment),
         )
+        .route("/api/v1/audit-logs", get(handlers::control::list_audit_logs))
         // 라벨 · 패킹 리스트 · 랙 시각화
         .route("/api/v1/labels", get(handlers::labels::list_label_history))
         .route("/api/v1/labels/zpl", post(handlers::labels::generate_zpl_label))
@@ -244,6 +247,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/v1/internal/events/mdm-org-updated",
             post(handlers::events::mdm_org_updated),
+        )
+        .route(
+            "/api/v1/internal/events/mdm-partner-upserted",
+            post(handlers::events::mdm_partner_upserted),
         )
         .route(
             "/api/v1/internal/events/erp-shipment-instruction-issued",

@@ -1,4 +1,4 @@
-// 출고 · 옴니채널 Wave Picking · 삼성/LG ZPL 및 PDF 납품 라벨 다운로드 화면.
+// 출고 · 옴니채널 Wave Picking · 할당/출고 확정 · 삼성/LG ZPL 및 PDF 납품 라벨 다운로드 화면.
 "use client";
 
 import { DesktopShell } from "@/components/desktop-shell";
@@ -18,13 +18,30 @@ export default function OutboundWaveLabelPage() {
   const [itemCode, setItemCode] = useState("BAT-CELL-21700");
   const [lotNo, setLotNo] = useState("LOT-2026-12");
   const [zplOutput, setZplOutput] = useState<string>("");
+  const [actionMsg, setActionMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
+  function loadOrders() {
     wmsFetch<OutboundRow[]>("/api/v1/outbound-orders")
       .then((res) => setOrders(res.data))
       .catch(() => {});
+  }
+
+  useEffect(() => {
+    loadOrders();
   }, []);
+
+  async function handleOrderAction(orderId: string, action: "allocate" | "goods-issues") {
+    setError(null);
+    setActionMsg(null);
+    try {
+      await wmsFetch(`/api/v1/outbound-orders/${orderId}/${action}`, { method: "POST" });
+      setActionMsg(`출하지시 ${action === "allocate" ? "할당" : "출고 확정"} 완료`);
+      loadOrders();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "출고 처리 실패");
+    }
+  }
 
   function buildPayload() {
     return {
@@ -77,6 +94,7 @@ export default function OutboundWaveLabelPage() {
 
         <section className="p-4 rounded-lg border border-[var(--wms-border)] bg-[var(--wms-card)] space-y-2 text-sm">
           <h2 className="font-semibold">ERP 출하지시 목록 (/api/v1/outbound-orders)</h2>
+          {actionMsg && <p className="text-xs text-emerald-600">{actionMsg}</p>}
           {orders.length === 0 ? (
             <p className="text-xs text-[var(--wms-muted)]">
               수신된 출하지시가 없거나 SSO 로그인이 필요하다.
@@ -84,13 +102,29 @@ export default function OutboundWaveLabelPage() {
           ) : (
             <ul className="divide-y divide-[var(--wms-border)]">
               {orders.map((o) => (
-                <li key={o.id} className="py-2 flex items-center justify-between">
+                <li key={o.id} className="py-2 flex items-center justify-between gap-2">
                   <span className="font-medium">
                     {o.shipmentInstructionNo} ({o.warehouseCode})
                   </span>
-                  <span className="text-xs px-2 py-0.5 rounded bg-sky-100 text-sky-900">
-                    {o.status}
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs px-2 py-0.5 rounded bg-sky-100 text-sky-900">
+                      {o.status}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleOrderAction(o.id, "allocate")}
+                      className="text-xs px-2 py-1 rounded bg-[#1976d2] text-white"
+                    >
+                      할당
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleOrderAction(o.id, "goods-issues")}
+                      className="text-xs px-2 py-1 rounded bg-emerald-600 text-white"
+                    >
+                      출고확정
+                    </button>
+                  </div>
                 </li>
               ))}
             </ul>

@@ -465,3 +465,55 @@ pub async fn create_direct_adjustment(
         })),
     ))
 }
+
+#[derive(Debug, Serialize, FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct AuditLogRow {
+    pub id: Uuid,
+    pub actor_id: String,
+    pub action: String,
+    pub resource: String,
+    pub resource_id: Option<String>,
+    pub company_code: String,
+    pub created_at: chrono::DateTime<Utc>,
+}
+
+/// 재고실사 목록 조회 (`GET /api/v1/cycle-counts`).
+pub async fn list_cycle_counts(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<ApiResponse<Vec<CycleCountRow>>>, ProblemDetails> {
+    let ctx = state.authenticate(&headers, WmsRole::Viewer, false).await?;
+    let pool = state.require_pool()?;
+
+    let rows: Vec<CycleCountRow> = sqlx::query_as(
+        "SELECT id, count_no, warehouse_id, location_id, company_code, status \
+         FROM wms.cycle_counts WHERE company_code = $1 ORDER BY created_at DESC LIMIT 100",
+    )
+    .bind(&ctx.company_code)
+    .fetch_all(pool)
+    .await
+    .map_err(|_| ProblemDetails::internal("failed to list cycle counts"))?;
+
+    Ok(Json(ApiResponse::ok(rows)))
+}
+
+/// 감사 로그 조회 (`GET /api/v1/audit-logs`, `wms:viewer` 또는 `platform:auditor`).
+pub async fn list_audit_logs(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<ApiResponse<Vec<AuditLogRow>>>, ProblemDetails> {
+    let ctx = state.authenticate(&headers, WmsRole::Viewer, false).await?;
+    let pool = state.require_pool()?;
+
+    let rows: Vec<AuditLogRow> = sqlx::query_as(
+        "SELECT id, actor_id, action, resource, resource_id, company_code, created_at \
+         FROM wms.audit_logs WHERE company_code = $1 ORDER BY created_at DESC LIMIT 200",
+    )
+    .bind(&ctx.company_code)
+    .fetch_all(pool)
+    .await
+    .map_err(|_| ProblemDetails::internal("failed to list audit logs"))?;
+
+    Ok(Json(ApiResponse::ok(rows)))
+}

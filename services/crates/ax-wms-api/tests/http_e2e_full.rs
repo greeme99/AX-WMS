@@ -760,5 +760,116 @@ async fn http_e2e_full_wms_lifecycle() {
     let pdf_bytes = pdf_resp.bytes().await.unwrap();
     assert!(pdf_bytes.starts_with(b"%PDF-1.4\n"));
 
+    // [10] MDM 거래처 Projection(단조 버전 가드) · 품목/실사/감사로그 조회 · 패킹 리스트 PDF
+    let partner_id = Uuid::new_v4();
+    let p_v2: Value = http
+        .post(format!("{base}/api/v1/internal/events/mdm-partner-upserted"))
+        .header("x-internal-event-secret", "e2e-secret")
+        .json(&json!({
+            "specversion": "1.0",
+            "id": Uuid::new_v4(),
+            "source": "urn:ax:mdm",
+            "type": "com.ax.mdm.partner.updated.v1",
+            "time": Utc::now(),
+            "data": {
+                "mdmPartnerId": partner_id,
+                "companyCode": "AX",
+                "partnerCode": "SUP-BAT-01",
+                "partnerName": "Samsung SDI Cell",
+                "partnerType": "SUPPLIER",
+                "sourceVersion": 2
+            }
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(p_v2["data"], "APPLIED");
+
+    let p_v1: Value = http
+        .post(format!("{base}/api/v1/internal/events/mdm-partner-upserted"))
+        .header("x-internal-event-secret", "e2e-secret")
+        .json(&json!({
+            "specversion": "1.0",
+            "id": Uuid::new_v4(),
+            "source": "urn:ax:mdm",
+            "type": "com.ax.mdm.partner.updated.v1",
+            "time": Utc::now(),
+            "data": {
+                "mdmPartnerId": partner_id,
+                "companyCode": "AX",
+                "partnerCode": "SUP-BAT-01",
+                "partnerName": "Old Name",
+                "partnerType": "SUPPLIER",
+                "sourceVersion": 1
+            }
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(p_v1["data"], "NOOP_STALE_VERSION");
+
+    assert_eq!(
+        http.get(format!("{base}/api/v1/items"))
+            .bearer_auth(&t_viewer)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        200
+    );
+    let ccs: Value = http
+        .get(format!("{base}/api/v1/cycle-counts"))
+        .bearer_auth(&t_viewer)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(!ccs["data"].as_array().unwrap().is_empty());
+
+    let audits: Value = http
+        .get(format!("{base}/api/v1/audit-logs"))
+        .bearer_auth(&t_viewer)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(!audits["data"].as_array().unwrap().is_empty());
+
+    let pl_pdf_resp = http
+        .post(format!("{base}/api/v1/labels/packing-list/pdf"))
+        .bearer_auth(&t_operator)
+        .json(&json!({
+            "invoiceNo": "INV-E2E-01",
+            "shipper": "AX KR",
+            "consignee": "AX US",
+            "destinationCountry": "US",
+            "incoterms": "CIF",
+            "lines": [{
+                "cartonNo": "C1",
+                "itemCode": "BAT-21700",
+                "itemName": "Cell",
+                "lotNo": "LOT-1",
+                "quantity": "5",
+                "uom": "EA",
+                "netWeightKg": "1.0",
+                "grossWeightKg": "1.2"
+            }]
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(pl_pdf_resp.status(), 200);
+    assert!(pl_pdf_resp.bytes().await.unwrap().starts_with(b"%PDF-1.4\n"));
+
     db.cleanup().await;
 }

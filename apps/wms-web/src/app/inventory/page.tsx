@@ -1,4 +1,4 @@
-// 창고 랙(Rack) 시각화 · 재고 잔량 · Append-only 이동 원장 통합 화면.
+// 창고 랙(Rack) 시각화 · Append-only 이동 원장 · LOT/S/N·UDI 이력추적 통합 화면.
 "use client";
 
 import { DesktopShell } from "@/components/desktop-shell";
@@ -29,6 +29,23 @@ interface LedgerRow {
   occurredAt: string;
 }
 
+interface LotRow {
+  id: string;
+  lotNo: string;
+  expiresAt?: string;
+  udiCode?: string;
+  reelNo?: string;
+}
+
+interface SerialRow {
+  id: string;
+  serialNo: string;
+  lotNo: string;
+  grade?: string;
+  socPct?: string;
+  status: string;
+}
+
 const PREVIEW_CELLS: RackCell[] = [
   {
     locationId: "demo-1",
@@ -57,9 +74,11 @@ const PREVIEW_CELLS: RackCell[] = [
 ];
 
 export default function InventoryRackPage() {
-  const [tab, setTab] = useState<"rack" | "ledger">("rack");
+  const [tab, setTab] = useState<"rack" | "ledger" | "trace">("rack");
   const [cells, setCells] = useState<RackCell[]>(PREVIEW_CELLS);
   const [ledger, setLedger] = useState<LedgerRow[]>([]);
+  const [lots, setLots] = useState<LotRow[]>([]);
+  const [serials, setSerials] = useState<SerialRow[]>([]);
   const [sourceNote, setSourceNote] = useState("API 미연결 — 프리뷰 데이터 표시");
 
   useEffect(() => {
@@ -77,14 +96,20 @@ export default function InventoryRackPage() {
     wmsFetch<LedgerRow[]>("/api/v1/inventory/ledger")
       .then((res) => setLedger(res.data))
       .catch(() => {});
+    wmsFetch<LotRow[]>("/api/v1/lots")
+      .then((res) => setLots(res.data))
+      .catch(() => {});
+    wmsFetch<SerialRow[]>("/api/v1/serials")
+      .then((res) => setSerials(res.data))
+      .catch(() => {});
   }, []);
 
   return (
     <DesktopShell>
       <div className="max-w-6xl space-y-4">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h1 className="text-xl font-bold">창고 랙(Rack) 현황 시각화 · 재고 원장</h1>
+            <h1 className="text-xl font-bold">창고 랙(Rack) 현황 · 원장 · LOT/S/N 추적</h1>
             <p className="text-xs text-[var(--wms-muted)] mt-0.5">{sourceNote}</p>
           </div>
           <div className="flex gap-2 text-xs">
@@ -106,10 +131,19 @@ export default function InventoryRackPage() {
             >
               재고 원장 ({ledger.length})
             </button>
+            <button
+              type="button"
+              onClick={() => setTab("trace")}
+              className={`px-3 py-1.5 rounded font-semibold ${
+                tab === "trace" ? "bg-[#1976d2] text-white" : "border border-[var(--wms-border)]"
+              }`}
+            >
+              LOT/S/N ({lots.length}/{serials.length})
+            </button>
           </div>
         </div>
 
-        {tab === "rack" ? (
+        {tab === "rack" && (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {cells.map((c) => (
               <div
@@ -137,7 +171,9 @@ export default function InventoryRackPage() {
               </div>
             ))}
           </div>
-        ) : (
+        )}
+
+        {tab === "ledger" && (
           <div className="p-4 rounded-lg border border-[var(--wms-border)] bg-[var(--wms-card)] text-xs overflow-x-auto">
             {ledger.length === 0 ? (
               <p className="text-[var(--wms-muted)]">원장 이력이 없거나 SSO 로그인이 필요하다.</p>
@@ -167,6 +203,45 @@ export default function InventoryRackPage() {
                 </tbody>
               </table>
             )}
+          </div>
+        )}
+
+        {tab === "trace" && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+            <section className="p-4 rounded-lg border border-[var(--wms-border)] bg-[var(--wms-card)] space-y-2">
+              <h2 className="font-semibold text-sm">LOT · UDI · 릴 번호 (/api/v1/lots)</h2>
+              {lots.length === 0 ? (
+                <p className="text-[var(--wms-muted)]">등록된 LOT가 없거나 SSO 로그인이 필요하다.</p>
+              ) : (
+                <ul className="divide-y divide-[var(--wms-border)]">
+                  {lots.map((lot) => (
+                    <li key={lot.id} className="py-1.5 flex justify-between">
+                      <span className="font-medium">{lot.lotNo}</span>
+                      <span className="text-[var(--wms-muted)]">
+                        {lot.udiCode ?? lot.reelNo ?? lot.expiresAt?.slice(0, 10) ?? "-"}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+            <section className="p-4 rounded-lg border border-[var(--wms-border)] bg-[var(--wms-card)] space-y-2">
+              <h2 className="font-semibold text-sm">개별 시리얼 · 배터리 SoC (/api/v1/serials)</h2>
+              {serials.length === 0 ? (
+                <p className="text-[var(--wms-muted)]">등록된 S/N이 없거나 SSO 로그인이 필요하다.</p>
+              ) : (
+                <ul className="divide-y divide-[var(--wms-border)]">
+                  {serials.map((sn) => (
+                    <li key={sn.id} className="py-1.5 flex justify-between">
+                      <span className="font-medium">{sn.serialNo}</span>
+                      <span className="text-[var(--wms-muted)]">
+                        {sn.grade ?? "-"} / SoC {sn.socPct ?? "-"}% ({sn.status})
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
           </div>
         )}
       </div>

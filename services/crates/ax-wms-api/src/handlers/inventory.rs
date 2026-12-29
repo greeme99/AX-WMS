@@ -435,3 +435,35 @@ pub async fn list_stock_ledger(
 
     Ok(Json(ApiResponse::ok(rows)))
 }
+
+#[derive(Debug, Serialize, FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct ItemReferenceRow {
+    pub item_id: Uuid,
+    pub item_code: String,
+    pub item_name: String,
+    pub base_uom: String,
+    pub status: String,
+    pub company_code: String,
+    pub revision: String,
+}
+
+/// MDM 품목 Projection 목록 조회 (`GET /api/v1/items`).
+pub async fn list_items(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<ApiResponse<Vec<ItemReferenceRow>>>, ProblemDetails> {
+    let ctx = state.authenticate(&headers, WmsRole::Viewer, false).await?;
+    let pool = state.require_pool()?;
+
+    let rows: Vec<ItemReferenceRow> = sqlx::query_as(
+        "SELECT item_id, item_code, item_name, base_uom, status, company_code, revision \
+         FROM wms.item_references WHERE company_code = $1 ORDER BY item_code LIMIT 200",
+    )
+    .bind(&ctx.company_code)
+    .fetch_all(pool)
+    .await
+    .map_err(|_| ProblemDetails::internal("failed to list item references"))?;
+
+    Ok(Json(ApiResponse::ok(rows)))
+}
