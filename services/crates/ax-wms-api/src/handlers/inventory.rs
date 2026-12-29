@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 use uuid::Uuid;
 use wms_core::auth::WmsRole;
+use wms_core::events::insert_outbox_tx;
 use wms_core::idempotency::record_audit_tx;
 use wms_core::problem::ProblemDetails;
 use wms_core::ApiResponse;
@@ -204,11 +205,50 @@ pub async fn create_warehouse(
     )
     .await?;
 
+    // MES/ERP canonical Warehouse UUID 동기화용 Outbox 발행 (P63/P68 대응, STD-ARC-13 SSOT)
+    insert_outbox_tx(
+        &mut tx,
+        "com.ax.wms.warehouse.synced.v1",
+        Some(row.code.clone()),
+        &serde_json::json!({
+            "warehouseId": row.id,
+            "companyCode": row.company_code,
+            "warehouseCode": row.code,
+            "name": row.name,
+            "plantCode": row.plant_code,
+            "warehouseType": row.warehouse_type,
+            "countryCode": row.country_code,
+            "timezone": row.timezone,
+            "status": row.status,
+            "sourceVersion": 1,
+        }),
+    )
+    .await?;
+
     tx.commit()
         .await
         .map_err(|_| ProblemDetails::internal("failed to commit warehouse"))?;
 
     Ok((StatusCode::CREATED, Json(ApiResponse::ok(row))))
+}
+
+/// MES/ERP용 Canonical Warehouse UUID 스냅샷 Pull API (`GET /api/v1/internal/warehouses/snapshot`).
+pub async fn get_internal_warehouses_snapshot(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<ApiResponse<Vec<WarehouseRow>>>, ProblemDetails> {
+    state.verify_internal(&headers)?;
+    let pool = state.require_pool()?;
+
+    let rows: Vec<WarehouseRow> = sqlx::query_as(
+        "SELECT id, code, name, company_code, plant_code, warehouse_type, country_code, timezone, status \
+         FROM wms.warehouses ORDER BY company_code, code",
+    )
+    .fetch_all(pool)
+    .await
+    .map_err(|_| ProblemDetails::internal("failed to load warehouse snapshot"))?;
+
+    Ok(Json(ApiResponse::ok(rows)))
 }
 
 pub async fn list_locations(

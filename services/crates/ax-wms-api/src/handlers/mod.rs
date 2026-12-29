@@ -5,6 +5,7 @@ pub mod events;
 pub mod inbound;
 pub mod inventory;
 pub mod labels;
+pub mod mes;
 pub mod outbound;
 pub mod racks;
 pub mod sku_profile;

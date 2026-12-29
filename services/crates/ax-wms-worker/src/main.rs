@@ -10,38 +10,42 @@ use uuid::Uuid;
 
 struct WorkerConfig {
     goods_issue_url: Option<String>,
+    warehouse_sync_url: Option<String>,
     archive_url: Option<String>,
     internal_secret: String,
 }
 
-async fn relay_business_outbox(pool: &PgPool, http: &reqwest::Client, cfg: &WorkerConfig) {
-    let Some(target_url) = cfg.goods_issue_url.as_deref().filter(|u| !u.is_empty()) else {
-        return;
-    };
-
+async fn relay_event_type(
+    pool: &PgPool,
+    http: &reqwest::Client,
+    internal_secret: &str,
+    event_type: &str,
+    target_url: &str,
+) {
     let Ok(mut tx) = pool.begin().await else {
         return;
     };
 
     let rows: Vec<(Uuid, String, Value)> = match sqlx::query_as(
         "SELECT id, type, payload FROM wms.outbox \
-         WHERE published_at IS NULL AND type = 'com.ax.wms.goods-issue.recorded.v1' AND attempts < 10 \
+         WHERE published_at IS NULL AND type = $1 AND attempts < 10 \
          ORDER BY created_at ASC LIMIT 20 FOR UPDATE SKIP LOCKED",
     )
+    .bind(event_type)
     .fetch_all(&mut *tx)
     .await
     {
         Ok(r) => r,
         Err(e) => {
-            tracing::warn!(error = %e, "failed to poll business outbox");
+            tracing::warn!(error = %e, %event_type, "failed to poll business outbox");
             return;
         }
     };
 
-    for (id, event_type, payload) in rows {
+    for (id, ev_type, payload) in rows {
         let res = http
             .post(target_url)
-            .header("x-internal-event-secret", &cfg.internal_secret)
+            .header("x-internal-event-secret", internal_secret)
             .json(&payload)
             .send()
             .await;
@@ -54,7 +58,7 @@ async fn relay_business_outbox(pool: &PgPool, http: &reqwest::Client, cfg: &Work
                 .bind(id)
                 .execute(&mut *tx)
                 .await;
-                tracing::info!(%id, %event_type, "relayed outbox event to ERP");
+                tracing::info!(%id, %ev_type, %target_url, "relayed outbox event");
             }
             Ok(resp) => {
                 let status = resp.status();
@@ -62,19 +66,42 @@ async fn relay_business_outbox(pool: &PgPool, http: &reqwest::Client, cfg: &Work
                     .bind(id)
                     .execute(&mut *tx)
                     .await;
-                tracing::warn!(%id, %event_type, %status, "ERP relay returned non-2xx");
+                tracing::warn!(%id, %ev_type, %status, "outbox relay returned non-2xx");
             }
             Err(e) => {
                 let _ = sqlx::query("UPDATE wms.outbox SET attempts = attempts + 1 WHERE id = $1")
                     .bind(id)
                     .execute(&mut *tx)
                     .await;
-                tracing::warn!(%id, %event_type, error = %e, "ERP relay request failed");
+                tracing::warn!(%id, %ev_type, error = %e, "outbox relay request failed");
             }
         }
     }
 
     let _ = tx.commit().await;
+}
+
+async fn relay_business_outbox(pool: &PgPool, http: &reqwest::Client, cfg: &WorkerConfig) {
+    if let Some(url) = cfg.goods_issue_url.as_deref().filter(|u| !u.is_empty()) {
+        relay_event_type(
+            pool,
+            http,
+            &cfg.internal_secret,
+            "com.ax.wms.goods-issue.recorded.v1",
+            url,
+        )
+        .await;
+    }
+    if let Some(url) = cfg.warehouse_sync_url.as_deref().filter(|u| !u.is_empty()) {
+        relay_event_type(
+            pool,
+            http,
+            &cfg.internal_secret,
+            "com.ax.wms.warehouse.synced.v1",
+            url,
+        )
+        .await;
+    }
 }
 
 async fn relay_archive_outbox(pool: &PgPool, http: &reqwest::Client, cfg: &WorkerConfig) {
@@ -135,6 +162,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let cfg = WorkerConfig {
         goods_issue_url: env::var("OUTBOX_HTTP_GOODS_ISSUE_URL").ok(),
+        warehouse_sync_url: env::var("OUTBOX_HTTP_WAREHOUSE_SYNC_URL").ok(),
         archive_url: env::var("ARCHIVE_URL").ok(),
         internal_secret: env::var("INTERNAL_EVENT_SECRET")
             .unwrap_or_else(|_| "ax-internal-dev-secret".to_string()),

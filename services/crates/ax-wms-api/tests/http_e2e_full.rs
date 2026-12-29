@@ -583,7 +583,7 @@ async fn http_e2e_full_wms_lifecycle() {
         .fetch_one(&db.pool)
         .await
         .unwrap();
-    assert_eq!(outbox_cnt, 4); // GR + GI + STO + ADJUSTMENT
+    assert_eq!(outbox_cnt, 6); // 2 WH_SYNC + GR + GI + STO + ADJUSTMENT
 
     // [8] QMS 품질 Hold (2 EA 격리 + 중복 멱등) → Release (2 EA 복원)
     let hold_ev_id = Uuid::new_v4();

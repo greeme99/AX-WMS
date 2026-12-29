@@ -117,6 +117,10 @@ pub fn build_router(state: AppState) -> Router {
             get(handlers::outbound::get_outbound_order),
         )
         .route(
+            "/api/v1/outbound-orders/by-instruction/:shipment_instruction_id",
+            get(handlers::outbound::reconcile_by_shipment_instruction),
+        )
+        .route(
             "/api/v1/outbound-orders/:id/allocate",
             post(handlers::outbound::allocate_outbound_order),
         )
@@ -220,6 +224,19 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/v1/internal/sync/mdm-snapshot",
             post(handlers::events::trigger_mdm_snapshot_pull),
+        )
+        // MES Custody Point & Canonical Warehouse Snapshot (P63/P68/ADR-016 대응)
+        .route(
+            "/api/v1/internal/warehouses/snapshot",
+            get(handlers::inventory::get_internal_warehouses_snapshot),
+        )
+        .route(
+            "/api/v1/mes/material-issues",
+            post(handlers::mes::issue_material_to_mes),
+        )
+        .route(
+            "/api/v1/mes/finished-goods-receipts",
+            post(handlers::mes::receive_finished_goods_from_mes),
         )
         .with_state(state)
         .layer(build_cors_layer())
