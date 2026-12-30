@@ -118,6 +118,7 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/api/v1/stock", get(handlers::inventory::list_stock))
         .route("/api/v1/items", get(handlers::inventory::list_items))
+        .route("/api/v1/partners", get(handlers::inventory::list_partners))
         .route(
             "/api/v1/stock/snapshot",
             get(handlers::inventory::get_stock_snapshot),
@@ -129,7 +130,8 @@ pub fn build_router(state: AppState) -> Router {
         // 입고
         .route(
             "/api/v1/goods-receipts",
-            post(handlers::inbound::create_goods_receipt),
+            get(handlers::inbound::list_goods_receipts)
+                .post(handlers::inbound::create_goods_receipt),
         )
         .route(
             "/api/v1/goods-receipts/:id",
@@ -218,6 +220,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/v1/waves",
             get(handlers::waves::list_waves).post(handlers::waves::create_wave),
+        )
+        .route(
+            "/api/v1/waves/:wave_id/tasks",
+            get(handlers::waves::list_wave_tasks),
         )
         .route(
             "/api/v1/waves/tasks/:task_id/scan",

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: AX-WMS API (Rust & Crate Hybrid Edition)
-  version: 1.8.0
+  version: 1.9.0
   description: >
     글로벌 12개 거점 제조·유통 통합 AX-WMS 계약.
     기존 G1~G3 API 100% 승계 + 하이브리드 확장(12거점/위험물 SoC/라벨/PDA).
@@ -32,11 +32,14 @@ paths:
     get: { summary: 재고 잔량 조회, security: [{ bearerAuth: [] }], responses: { "200": { description: OK } } }
   /api/v1/items:
     get: { summary: MDM 품목 Projection 목록 조회, security: [{ bearerAuth: [] }], responses: { "200": { description: OK } } }
+  /api/v1/partners:
+    get: { summary: MDM 거래처 Projection 목록 조회, security: [{ bearerAuth: [] }], responses: { "200": { description: OK } } }
   /api/v1/stock/snapshot:
     get: { summary: PP/MRP·ERP용 현시점 재고 Snapshot 조회, security: [{ bearerAuth: [] }], responses: { "200": { description: OK } } }
   /api/v1/inventory/ledger:
     get: { summary: Append-only 재고 이동 원장 조회, security: [{ bearerAuth: [] }], responses: { "200": { description: OK } } }
   /api/v1/goods-receipts:
+    get: { summary: 입고 전표 목록 조회, security: [{ bearerAuth: [] }], responses: { "200": { description: OK } } }
     post: { summary: 입고 등록 (Idempotency-Key · SoC 구역 검증), security: [{ bearerAuth: [] }], responses: { "201": { description: Created } } }
   /api/v1/goods-receipts/{id}:
     get: { summary: 입고 단건 조회, security: [{ bearerAuth: [] }], responses: { "200": { description: OK } } }
@@ -88,6 +91,8 @@ paths:
   /api/v1/waves:
     get: { summary: 옴니채널 Wave Picking 목록 조회, security: [{ bearerAuth: [] }], responses: { "200": { description: OK } } }
     post: { summary: 옴니채널 Wave 및 PDA 피킹 작업 생성, security: [{ bearerAuth: [] }], responses: { "201": { description: Created } } }
+  /api/v1/waves/{waveId}/tasks:
+    get: { summary: 특정 Wave의 피킹 작업 목록 조회, security: [{ bearerAuth: [] }], responses: { "200": { description: OK } } }
   /api/v1/waves/tasks/{taskId}/scan:
     post: { summary: 산업용 PDA 스캔 피킹 수량 확정, security: [{ bearerAuth: [] }], responses: { "200": { description: OK } } }
   /api/v1/transfers:

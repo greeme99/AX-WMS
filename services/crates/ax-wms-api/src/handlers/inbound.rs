@@ -323,3 +323,23 @@ pub async fn confirm_goods_receipt(
 
     Ok(Json(ApiResponse::ok(confirmed)))
 }
+
+/// 입고 목록 조회 (`GET /api/v1/goods-receipts`).
+pub async fn list_goods_receipts(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<ApiResponse<Vec<GoodsReceiptRow>>>, ProblemDetails> {
+    let ctx = state.authenticate(&headers, WmsRole::Viewer, false).await?;
+    let pool = state.require_pool()?;
+
+    let rows: Vec<GoodsReceiptRow> = sqlx::query_as(
+        "SELECT id, receipt_no, warehouse_id, company_code, reference_type, reference_no, status, confirmed_at \
+         FROM wms.goods_receipts WHERE company_code = $1 ORDER BY created_at DESC LIMIT 100",
+    )
+    .bind(&ctx.company_code)
+    .fetch_all(pool)
+    .await
+    .map_err(|_| ProblemDetails::internal("failed to list goods receipts"))?;
+
+    Ok(Json(ApiResponse::ok(rows)))
+}

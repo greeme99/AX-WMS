@@ -12,8 +12,17 @@ interface OutboundRow {
   status: string;
 }
 
+interface WaveRow {
+  id: string;
+  waveNo: string;
+  channelType: string;
+  priority: number;
+  status: string;
+}
+
 export default function OutboundWaveLabelPage() {
   const [orders, setOrders] = useState<OutboundRow[]>([]);
+  const [waves, setWaves] = useState<WaveRow[]>([]);
   const [template, setTemplate] = useState("SAMSUNG_STD");
   const [itemCode, setItemCode] = useState("BAT-CELL-21700");
   const [lotNo, setLotNo] = useState("LOT-2026-12");
@@ -24,6 +33,9 @@ export default function OutboundWaveLabelPage() {
   function loadOrders() {
     wmsFetch<OutboundRow[]>("/api/v1/outbound-orders")
       .then((res) => setOrders(res.data))
+      .catch(() => {});
+    wmsFetch<WaveRow[]>("/api/v1/waves")
+      .then((res) => setWaves(res.data))
       .catch(() => {});
   }
 
@@ -125,6 +137,28 @@ export default function OutboundWaveLabelPage() {
                       출고확정
                     </button>
                   </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        <section className="p-4 rounded-lg border border-[var(--wms-border)] bg-[var(--wms-card)] space-y-2 text-sm">
+          <h2 className="font-semibold">옴니채널 Wave 현황 (/api/v1/waves)</h2>
+          {waves.length === 0 ? (
+            <p className="text-xs text-[var(--wms-muted)]">
+              편성된 Wave가 없거나 SSO 로그인이 필요하다.
+            </p>
+          ) : (
+            <ul className="divide-y divide-[var(--wms-border)]">
+              {waves.map((w) => (
+                <li key={w.id} className="py-2 flex items-center justify-between">
+                  <span className="font-medium">
+                    {w.waveNo} ({w.channelType} · P{w.priority})
+                  </span>
+                  <span className="text-xs px-2 py-0.5 rounded bg-slate-200 text-slate-800">
+                    {w.status}
+                  </span>
                 </li>
               ))}
             </ul>

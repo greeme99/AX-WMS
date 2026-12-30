@@ -871,5 +871,61 @@ async fn http_e2e_full_wms_lifecycle() {
     assert_eq!(pl_pdf_resp.status(), 200);
     assert!(pl_pdf_resp.bytes().await.unwrap().starts_with(b"%PDF-1.4\n"));
 
+    // [11] 입고 목록 · 거래처 목록 · Wave 생성 및 작업 목록 조회 검증
+    let gr_list: Value = http
+        .get(format!("{base}/api/v1/goods-receipts"))
+        .bearer_auth(&t_viewer)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(!gr_list["data"].as_array().unwrap().is_empty());
+
+    let partners: Value = http
+        .get(format!("{base}/api/v1/partners"))
+        .bearer_auth(&t_viewer)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(partners["data"][0]["partnerCode"], "SUP-BAT-01");
+
+    let wave_res: Value = http
+        .post(format!("{base}/api/v1/waves"))
+        .bearer_auth(&t_operator)
+        .json(&json!({
+            "warehouseId": wh_src_id,
+            "waveNo": "WAVE-E2E-01",
+            "channelType": "B2B_ENTERPRISE",
+            "priority": 1,
+            "tasks": [{
+                "outboundLineId": line_id,
+                "locationId": loc_src_id,
+                "targetQty": "2"
+            }]
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let wave_id = wave_res["data"]["id"].as_str().unwrap();
+
+    let tasks: Value = http
+        .get(format!("{base}/api/v1/waves/{wave_id}/tasks"))
+        .bearer_auth(&t_viewer)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(tasks["data"].as_array().unwrap().len(), 1);
+
     db.cleanup().await;
 }

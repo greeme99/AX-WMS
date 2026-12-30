@@ -467,3 +467,34 @@ pub async fn list_items(
 
     Ok(Json(ApiResponse::ok(rows)))
 }
+
+#[derive(Debug, Serialize, FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct PartnerProjectionRow {
+    pub mdm_partner_id: Uuid,
+    pub company_code: String,
+    pub partner_code: String,
+    pub partner_name: String,
+    pub partner_type: String,
+    pub source_version: i64,
+}
+
+/// MDM 거래처 Projection 목록 조회 (`GET /api/v1/partners`).
+pub async fn list_partners(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<ApiResponse<Vec<PartnerProjectionRow>>>, ProblemDetails> {
+    let ctx = state.authenticate(&headers, WmsRole::Viewer, false).await?;
+    let pool = state.require_pool()?;
+
+    let rows: Vec<PartnerProjectionRow> = sqlx::query_as(
+        "SELECT mdm_partner_id, company_code, partner_code, partner_name, partner_type, source_version \
+         FROM wms.partner_projections WHERE company_code = $1 ORDER BY partner_code LIMIT 200",
+    )
+    .bind(&ctx.company_code)
+    .fetch_all(pool)
+    .await
+    .map_err(|_| ProblemDetails::internal("failed to list partner projections"))?;
+
+    Ok(Json(ApiResponse::ok(rows)))
+}
