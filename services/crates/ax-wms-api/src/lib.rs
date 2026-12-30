@@ -127,6 +127,10 @@ pub fn build_router(state: AppState) -> Router {
             "/api/v1/inventory/ledger",
             get(handlers::inventory::list_stock_ledger),
         )
+        .route(
+            "/api/v1/inventory/summary",
+            get(handlers::inventory::get_inventory_summary),
+        )
         // 입고
         .route(
             "/api/v1/goods-receipts",

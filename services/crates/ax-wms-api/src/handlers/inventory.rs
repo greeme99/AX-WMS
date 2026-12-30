@@ -556,3 +556,44 @@ pub async fn list_partners(
 
     Ok(Json(ApiResponse::ok(rows)))
 }
+
+#[derive(Debug, Serialize, FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct InventorySummaryRow {
+    pub warehouse_id: Uuid,
+    pub warehouse_code: String,
+    pub total_on_hand: Decimal,
+    pub total_allocated: Decimal,
+    pub total_hold: Decimal,
+    pub total_available: Decimal,
+    pub distinct_items: i64,
+}
+
+/// 창고별 재고 총괄 요약 조회 (`GET /api/v1/inventory/summary`).
+pub async fn get_inventory_summary(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<ApiResponse<Vec<InventorySummaryRow>>>, ProblemDetails> {
+    let ctx = state.authenticate(&headers, WmsRole::Viewer, false).await?;
+    let pool = state.require_pool()?;
+
+    let rows: Vec<InventorySummaryRow> = sqlx::query_as(
+        "SELECT w.id AS warehouse_id, w.code AS warehouse_code, \
+                COALESCE(SUM(b.on_hand), 0) AS total_on_hand, \
+                COALESCE(SUM(b.allocated), 0) AS total_allocated, \
+                COALESCE(SUM(b.hold), 0) AS total_hold, \
+                COALESCE(SUM(b.on_hand - b.allocated - b.hold), 0) AS total_available, \
+                COUNT(DISTINCT b.item_id) FILTER (WHERE b.on_hand > 0) AS distinct_items \
+         FROM wms.warehouses w \
+         LEFT JOIN wms.stock_balances b ON b.warehouse_id = w.id \
+         WHERE w.company_code = $1 \
+         GROUP BY w.id, w.code \
+         ORDER BY w.code",
+    )
+    .bind(&ctx.company_code)
+    .fetch_all(pool)
+    .await
+    .map_err(|_| ProblemDetails::internal("failed to query inventory summary"))?;
+
+    Ok(Json(ApiResponse::ok(rows)))
+}

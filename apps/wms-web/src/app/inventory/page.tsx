@@ -3,7 +3,7 @@
 
 import { DesktopShell } from "@/components/desktop-shell";
 import { wmsFetch } from "@/lib/wms-api";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 
 interface RackCell {
   locationId: string;
@@ -80,6 +80,22 @@ export default function InventoryRackPage() {
   const [lots, setLots] = useState<LotRow[]>([]);
   const [serials, setSerials] = useState<SerialRow[]>([]);
   const [sourceNote, setSourceNote] = useState("API 미연결 — 프리뷰 데이터 표시");
+  const [traceWhId, setTraceWhId] = useState("");
+  const [traceLocId, setTraceLocId] = useState("");
+  const [traceItemId, setTraceItemId] = useState("");
+  const [traceLotNo, setTraceLotNo] = useState("LOT-2026-01");
+  const [traceSerialNo, setTraceSerialNo] = useState("SN-2026-001");
+  const [traceSocPct, setTraceSocPct] = useState("30");
+  const [traceMsg, setTraceMsg] = useState<string | null>(null);
+
+  function loadTrace() {
+    wmsFetch<LotRow[]>("/api/v1/lots")
+      .then((res) => setLots(res.data))
+      .catch(() => {});
+    wmsFetch<SerialRow[]>("/api/v1/serials")
+      .then((res) => setSerials(res.data))
+      .catch(() => {});
+  }
 
   useEffect(() => {
     wmsFetch<RackCell[]>("/api/v1/racks/map")
@@ -96,13 +112,31 @@ export default function InventoryRackPage() {
     wmsFetch<LedgerRow[]>("/api/v1/inventory/ledger")
       .then((res) => setLedger(res.data))
       .catch(() => {});
-    wmsFetch<LotRow[]>("/api/v1/lots")
-      .then((res) => setLots(res.data))
-      .catch(() => {});
-    wmsFetch<SerialRow[]>("/api/v1/serials")
-      .then((res) => setSerials(res.data))
-      .catch(() => {});
+    loadTrace();
   }, []);
+
+  async function handleRegisterSerial(e: FormEvent) {
+    e.preventDefault();
+    setTraceMsg(null);
+    try {
+      await wmsFetch("/api/v1/serials", {
+        method: "POST",
+        body: JSON.stringify({
+          warehouseId: traceWhId,
+          locationId: traceLocId,
+          itemId: traceItemId,
+          lotNo: traceLotNo,
+          serialNo: traceSerialNo,
+          grade: "A",
+          socPct: traceSocPct.trim() ? traceSocPct.trim() : null,
+        }),
+      });
+      setTraceMsg(`시리얼 등록 완료: ${traceSerialNo}`);
+      loadTrace();
+    } catch (err) {
+      setTraceMsg(err instanceof Error ? err.message : "시리얼 등록 실패");
+    }
+  }
 
   return (
     <DesktopShell>
@@ -207,9 +241,62 @@ export default function InventoryRackPage() {
         )}
 
         {tab === "trace" && (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-            <section className="p-4 rounded-lg border border-[var(--wms-border)] bg-[var(--wms-card)] space-y-2">
-              <h2 className="font-semibold text-sm">LOT · UDI · 릴 번호 (/api/v1/lots)</h2>
+          <div className="space-y-4 text-xs">
+            <form
+              onSubmit={handleRegisterSerial}
+              className="p-4 rounded-lg border border-[var(--wms-border)] bg-[var(--wms-card)] space-y-2"
+            >
+              <h2 className="font-semibold text-sm">개별 시리얼(S/N) 등록 (배터리 SoC 검증)</h2>
+              <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
+                <input
+                  value={traceWhId}
+                  onChange={(e) => setTraceWhId(e.target.value)}
+                  placeholder="창고 UUID"
+                  className="px-2.5 py-1.5 rounded border border-[var(--wms-border)] bg-transparent"
+                />
+                <input
+                  value={traceLocId}
+                  onChange={(e) => setTraceLocId(e.target.value)}
+                  placeholder="로케이션 UUID"
+                  className="px-2.5 py-1.5 rounded border border-[var(--wms-border)] bg-transparent"
+                />
+                <input
+                  value={traceItemId}
+                  onChange={(e) => setTraceItemId(e.target.value)}
+                  placeholder="품목 UUID"
+                  className="px-2.5 py-1.5 rounded border border-[var(--wms-border)] bg-transparent"
+                />
+                <input
+                  value={traceLotNo}
+                  onChange={(e) => setTraceLotNo(e.target.value)}
+                  placeholder="LOT 번호"
+                  className="px-2.5 py-1.5 rounded border border-[var(--wms-border)] bg-transparent"
+                />
+                <input
+                  value={traceSerialNo}
+                  onChange={(e) => setTraceSerialNo(e.target.value)}
+                  placeholder="시리얼 번호 (S/N)"
+                  className="px-2.5 py-1.5 rounded border border-[var(--wms-border)] bg-transparent"
+                />
+                <input
+                  value={traceSocPct}
+                  onChange={(e) => setTraceSocPct(e.target.value)}
+                  placeholder="배터리 SoC %"
+                  className="px-2.5 py-1.5 rounded border border-[var(--wms-border)] bg-transparent"
+                />
+              </div>
+              <button
+                type="submit"
+                className="px-3 py-1.5 rounded bg-[#1976d2] text-white font-semibold"
+              >
+                시리얼 등록
+              </button>
+              {traceMsg && <p className="text-sky-600">{traceMsg}</p>}
+            </form>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <section className="p-4 rounded-lg border border-[var(--wms-border)] bg-[var(--wms-card)] space-y-2">
+                <h2 className="font-semibold text-sm">LOT · UDI · 릴 번호 (/api/v1/lots)</h2>
               {lots.length === 0 ? (
                 <p className="text-[var(--wms-muted)]">등록된 LOT가 없거나 SSO 로그인이 필요하다.</p>
               ) : (
@@ -242,6 +329,7 @@ export default function InventoryRackPage() {
                 </ul>
               )}
             </section>
+            </div>
           </div>
         )}
       </div>

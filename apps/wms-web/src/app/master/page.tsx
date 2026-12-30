@@ -1,4 +1,4 @@
-// 창고·로케이션 SSOT 관리 및 제품군별 이원화 SKU 프로파일(SERIAL_LOT / LOT_REEL / BOX_PLT) 화면.
+// 창고·로케이션 SSOT 관리, 이원화 SKU 프로파일 및 Box/PLT 입수량 환산 화면.
 "use client";
 
 import { DesktopShell } from "@/components/desktop-shell";
@@ -10,7 +10,6 @@ interface ItemProfileRow {
   trackingMode: string;
   allocationRule: string;
   packQtyBox?: string;
-  hazmatFlag: boolean;
 }
 
 export default function MasterPage() {
@@ -18,10 +17,17 @@ export default function MasterPage() {
   const [whCode, setWhCode] = useState("WH-P01-NEW");
   const [whName, setWhName] = useState("신규 거점 창고");
   const [plantCode, setPlantCode] = useState("P01");
+
+  const [locWhId, setLocWhId] = useState("");
+  const [locCode, setLocCode] = useState("R01-01-01");
+  const [zoneCode, setZoneCode] = useState("HAZ-BAT");
+  const [maxSocPct, setMaxSocPct] = useState("50.00");
+
   const [itemId, setItemId] = useState("");
   const [trackingMode, setTrackingMode] = useState("SERIAL_LOT");
   const [allocationRule, setAllocationRule] = useState("FEFO");
   const [packQtyBox, setPackQtyBox] = useState("24");
+  const [convertQty, setConvertQty] = useState("3");
   const [msg, setMsg] = useState<string | null>(null);
 
   function loadProfiles() {
@@ -42,9 +48,31 @@ export default function MasterPage() {
         method: "POST",
         body: JSON.stringify({ code: whCode, name: whName, plantCode }),
       });
+      setLocWhId(res.data.id);
       setMsg(`창고 생성 완료: ${res.data.code} (${res.data.id})`);
     } catch (err) {
       setMsg(err instanceof Error ? err.message : "창고 생성 실패 (wms:admin 필요)");
+    }
+  }
+
+  async function handleCreateLocation(e: FormEvent) {
+    e.preventDefault();
+    setMsg(null);
+    try {
+      const res = await wmsFetch<{ id: string; code: string }>("/api/v1/locations", {
+        method: "POST",
+        body: JSON.stringify({
+          warehouseId: locWhId,
+          code: locCode,
+          type: "STORAGE",
+          zoneCode,
+          rackCode: locCode.split("-")[0] ?? "R01",
+          maxSocPct: maxSocPct.trim() ? maxSocPct.trim() : null,
+        }),
+      });
+      setMsg(`로케이션 생성 완료: ${res.data.code} (${res.data.id})`);
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : "로케이션 생성 실패 (wms:admin 필요)");
     }
   }
 
@@ -69,6 +97,23 @@ export default function MasterPage() {
       loadProfiles();
     } catch (err) {
       setMsg(err instanceof Error ? err.message : "SKU 프로파일 저장 실패");
+    }
+  }
+
+  async function handleConvertBox() {
+    setMsg(null);
+    if (!itemId.trim()) return;
+    try {
+      const res = await wmsFetch<{ baseQty: string }>(
+        `/api/v1/item-profiles/${itemId.trim()}/convert`,
+        {
+          method: "POST",
+          body: JSON.stringify({ unit: "BOX", quantity: convertQty }),
+        },
+      );
+      setMsg(`${convertQty} BOX = ${res.data.baseQty} EA 환산 완료`);
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : "환산 실패");
     }
   }
 
@@ -111,49 +156,103 @@ export default function MasterPage() {
           </form>
 
           <form
-            onSubmit={handleUpsertProfile}
+            onSubmit={handleCreateLocation}
             className="p-4 rounded-lg border border-[var(--wms-border)] bg-[var(--wms-card)] space-y-2.5 text-sm"
           >
-            <h2 className="font-semibold">이원화 SKU 프로파일 설정 (/api/v1/item-profiles)</h2>
+            <h2 className="font-semibold">로케이션 SSOT 등록 (위험물 SoC 제한)</h2>
             <input
-              value={itemId}
-              onChange={(e) => setItemId(e.target.value)}
-              placeholder="품목 UUID"
+              value={locWhId}
+              onChange={(e) => setLocWhId(e.target.value)}
+              placeholder="창고 UUID"
               className="w-full px-3 py-1.5 rounded border border-[var(--wms-border)] bg-transparent text-xs"
             />
             <div className="grid grid-cols-2 gap-2 text-xs">
-              <select
-                value={trackingMode}
-                onChange={(e) => setTrackingMode(e.target.value)}
+              <input
+                value={locCode}
+                onChange={(e) => setLocCode(e.target.value)}
+                placeholder="로케이션 코드"
                 className="px-3 py-1.5 rounded border border-[var(--wms-border)] bg-transparent"
-              >
-                <option value="SERIAL_LOT">SERIAL_LOT (의료·배터리)</option>
-                <option value="LOT_REEL">LOT_REEL (전장부품)</option>
-                <option value="BOX_PLT">BOX_PLT (소비재·필터)</option>
-              </select>
-              <select
-                value={allocationRule}
-                onChange={(e) => setAllocationRule(e.target.value)}
+              />
+              <input
+                value={zoneCode}
+                onChange={(e) => setZoneCode(e.target.value)}
+                placeholder="존 코드"
                 className="px-3 py-1.5 rounded border border-[var(--wms-border)] bg-transparent"
-              >
-                <option value="FEFO">FEFO (유효기간 우선)</option>
-                <option value="FIFO">FIFO (선입선출)</option>
-              </select>
+              />
             </div>
             <input
-              value={packQtyBox}
-              onChange={(e) => setPackQtyBox(e.target.value)}
-              placeholder="박스 입수량 (EA)"
+              value={maxSocPct}
+              onChange={(e) => setMaxSocPct(e.target.value)}
+              placeholder="최대 SoC % (선택)"
               className="w-full px-3 py-1.5 rounded border border-[var(--wms-border)] bg-transparent text-xs"
             />
             <button
               type="submit"
-              className="px-3 py-1.5 rounded bg-emerald-600 text-white text-xs font-semibold"
+              className="px-3 py-1.5 rounded bg-[#1976d2] text-white text-xs font-semibold"
             >
-              프로파일 저장
+              로케이션 생성
             </button>
           </form>
         </div>
+
+        <form
+          onSubmit={handleUpsertProfile}
+          className="p-4 rounded-lg border border-[var(--wms-border)] bg-[var(--wms-card)] space-y-2.5 text-sm"
+        >
+          <h2 className="font-semibold">이원화 SKU 프로파일 및 Box→EA 환산</h2>
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-2 text-xs">
+            <input
+              value={itemId}
+              onChange={(e) => setItemId(e.target.value)}
+              placeholder="품목 UUID"
+              className="px-3 py-1.5 rounded border border-[var(--wms-border)] bg-transparent"
+            />
+            <select
+              value={trackingMode}
+              onChange={(e) => setTrackingMode(e.target.value)}
+              className="px-3 py-1.5 rounded border border-[var(--wms-border)] bg-transparent"
+            >
+              <option value="SERIAL_LOT">SERIAL_LOT (의료·배터리)</option>
+              <option value="LOT_REEL">LOT_REEL (전장부품)</option>
+              <option value="BOX_PLT">BOX_PLT (소비재·필터)</option>
+            </select>
+            <select
+              value={allocationRule}
+              onChange={(e) => setAllocationRule(e.target.value)}
+              className="px-3 py-1.5 rounded border border-[var(--wms-border)] bg-transparent"
+            >
+              <option value="FEFO">FEFO (유효기간 우선)</option>
+              <option value="FIFO">FIFO (선입선출)</option>
+            </select>
+            <input
+              value={packQtyBox}
+              onChange={(e) => setPackQtyBox(e.target.value)}
+              placeholder="박스 입수량 (EA)"
+              className="px-3 py-1.5 rounded border border-[var(--wms-border)] bg-transparent"
+            />
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <button
+              type="submit"
+              className="px-3 py-1.5 rounded bg-emerald-600 text-white font-semibold"
+            >
+              프로파일 저장
+            </button>
+            <input
+              value={convertQty}
+              onChange={(e) => setConvertQty(e.target.value)}
+              placeholder="BOX 수량"
+              className="w-24 px-2 py-1.5 rounded border border-[var(--wms-border)] bg-transparent"
+            />
+            <button
+              type="button"
+              onClick={handleConvertBox}
+              className="px-3 py-1.5 rounded border border-[var(--wms-border)] font-semibold"
+            >
+              BOX→EA 환산 테스트
+            </button>
+          </div>
+        </form>
 
         <section className="p-4 rounded-lg border border-[var(--wms-border)] bg-[var(--wms-card)] text-xs space-y-2">
           <h2 className="font-semibold text-sm">등록된 SKU 물류 프로파일 ({profiles.length})</h2>

@@ -1026,5 +1026,17 @@ async fn http_e2e_full_wms_lifecycle() {
         .unwrap();
     assert!(!stock_snap["data"]["items"].as_array().unwrap().is_empty());
 
+    // [14] 창고별 재고 총괄 요약 조회
+    let inv_summary: Value = http
+        .get(format!("{base}/api/v1/inventory/summary"))
+        .bearer_auth(&t_viewer)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(inv_summary["data"].as_array().unwrap().len(), 2);
+
     db.cleanup().await;
 }

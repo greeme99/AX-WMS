@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: AX-WMS API (Rust & Crate Hybrid Edition)
-  version: 1.11.0
+  version: 1.12.0
   description: >
     글로벌 12개 거점 제조·유통 통합 AX-WMS 계약.
     기존 G1~G3 API 100% 승계 + 하이브리드 확장(12거점/위험물 SoC/라벨/PDA).
@@ -38,6 +38,8 @@ paths:
     get: { summary: PP/MRP·ERP용 현시점 재고 Snapshot 조회, security: [{ bearerAuth: [] }], responses: { "200": { description: OK } } }
   /api/v1/inventory/ledger:
     get: { summary: Append-only 재고 이동 원장 조회, security: [{ bearerAuth: [] }], responses: { "200": { description: OK } } }
+  /api/v1/inventory/summary:
+    get: { summary: 창고별 재고 총괄 요약 조회, security: [{ bearerAuth: [] }], responses: { "200": { description: OK } } }
   /api/v1/goods-receipts:
     get: { summary: 입고 전표 목록 조회, security: [{ bearerAuth: [] }], responses: { "200": { description: OK } } }
     post: { summary: 입고 등록 (Idempotency-Key · SoC 구역 검증), security: [{ bearerAuth: [] }], responses: { "201": { description: Created } } }
