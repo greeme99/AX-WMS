@@ -54,14 +54,23 @@ pub struct GoodsReceiptRow {
     pub confirmed_at: Option<DateTime<Utc>>,
 }
 
-#[derive(Debug, FromRow)]
-struct ReceiptLineRow {
+#[derive(Debug, Serialize, FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct ReceiptLineRow {
     id: Uuid,
     location_id: Uuid,
     item_id: Uuid,
     quantity: Decimal,
     uom: String,
     lot_no: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GoodsReceiptDetailResponse {
+    #[serde(flatten)]
+    pub receipt: GoodsReceiptRow,
+    pub lines: Vec<ReceiptLineRow>,
 }
 
 pub async fn create_goods_receipt(
@@ -183,7 +192,7 @@ pub async fn get_goods_receipt(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(id): Path<Uuid>,
-) -> Result<Json<ApiResponse<GoodsReceiptRow>>, ProblemDetails> {
+) -> Result<Json<ApiResponse<GoodsReceiptDetailResponse>>, ProblemDetails> {
     let ctx = state.authenticate(&headers, WmsRole::Viewer, false).await?;
     let pool = state.require_pool()?;
 
@@ -197,8 +206,20 @@ pub async fn get_goods_receipt(
     .await
     .map_err(|_| ProblemDetails::internal("failed to fetch goods receipt"))?;
 
-    let row = row.ok_or_else(|| ProblemDetails::bad_request("goods receipt not found"))?;
-    Ok(Json(ApiResponse::ok(row)))
+    let receipt = row.ok_or_else(|| ProblemDetails::bad_request("goods receipt not found"))?;
+    let lines: Vec<ReceiptLineRow> = sqlx::query_as(
+        "SELECT id, location_id, item_id, quantity, uom, lot_no \
+         FROM wms.goods_receipt_lines WHERE goods_receipt_id = $1 ORDER BY id",
+    )
+    .bind(id)
+    .fetch_all(pool)
+    .await
+    .map_err(|_| ProblemDetails::internal("failed to load goods receipt lines"))?;
+
+    Ok(Json(ApiResponse::ok(GoodsReceiptDetailResponse {
+        receipt,
+        lines,
+    })))
 }
 
 pub async fn confirm_goods_receipt(

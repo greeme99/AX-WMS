@@ -170,6 +170,11 @@ export function DesktopShell({ children }: { children: ReactNode }) {
               </Link>
             </li>
             <li>
+              <Link href="/control" className="block px-2 py-1.5 rounded hover:bg-white/10">
+                실사·조정·감사·DLQ
+              </Link>
+            </li>
+            <li>
               <Link href="/pda" className="block px-2 py-1.5 rounded text-sky-300 hover:bg-white/10">
                 산업용 PDA 스캔 모드 →
               </Link>

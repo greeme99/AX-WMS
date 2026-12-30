@@ -517,3 +517,84 @@ pub async fn list_audit_logs(
 
     Ok(Json(ApiResponse::ok(rows)))
 }
+
+#[derive(Debug, Serialize, FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct OutboxDlqRow {
+    pub id: Uuid,
+    #[serde(rename = "type")]
+    pub event_type: String,
+    pub source: String,
+    pub attempts: i32,
+    pub created_at: chrono::DateTime<Utc>,
+}
+
+/// Outbox 재시도 초과(DLQ, `attempts >= 10`) 목록 조회 (`GET /api/v1/outbox/dlq`, `wms:admin`).
+pub async fn list_outbox_dlq(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<ApiResponse<Vec<OutboxDlqRow>>>, ProblemDetails> {
+    state.authenticate(&headers, WmsRole::Admin, false).await?;
+    let pool = state.require_pool()?;
+
+    let rows: Vec<OutboxDlqRow> = sqlx::query_as(
+        "SELECT id, type AS event_type, source, attempts, created_at \
+         FROM wms.outbox WHERE published_at IS NULL AND attempts >= 10 \
+         ORDER BY created_at DESC LIMIT 100",
+    )
+    .fetch_all(pool)
+    .await
+    .map_err(|_| ProblemDetails::internal("failed to list outbox DLQ"))?;
+
+    Ok(Json(ApiResponse::ok(rows)))
+}
+
+/// Outbox DLQ 단건 재처리 초기화 (`POST /api/v1/outbox/:id/retry`, `wms:admin`).
+pub async fn retry_outbox_event(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Result<Json<ApiResponse<serde_json::Value>>, ProblemDetails> {
+    let ctx = state.authenticate(&headers, WmsRole::Admin, true).await?;
+    let pool = state.require_pool()?;
+
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| ProblemDetails::internal("failed to start transaction"))?;
+
+    let updated = sqlx::query(
+        "UPDATE wms.outbox SET attempts = 0 WHERE id = $1 AND published_at IS NULL",
+    )
+    .bind(id)
+    .execute(&mut *tx)
+    .await
+    .map_err(|_| ProblemDetails::internal("failed to reset outbox attempts"))?;
+
+    if updated.rows_affected() == 0 {
+        return Err(ProblemDetails::bad_request(
+            "pending outbox event not found",
+        ));
+    }
+
+    record_audit_tx(
+        &mut tx,
+        &ctx.sub,
+        &ctx.company_code,
+        "OUTBOX_DLQ_RETRIED",
+        "outbox",
+        Some(&id.to_string()),
+        None,
+    )
+    .await?;
+
+    tx.commit()
+        .await
+        .map_err(|_| ProblemDetails::internal("failed to commit outbox retry"))?;
+
+    Ok(Json(ApiResponse::ok(serde_json::json!({
+        "id": id,
+        "attempts": 0,
+        "status": "QUEUED"
+    }))))
+}

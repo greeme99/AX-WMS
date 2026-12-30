@@ -927,5 +927,70 @@ async fn http_e2e_full_wms_lifecycle() {
         .unwrap();
     assert_eq!(tasks["data"].as_array().unwrap().len(), 1);
 
+    // [12] 입고/출고 단건 상세(라인 포함) · Outbox DLQ 조회(403/200) 및 재처리
+    let gr_detail: Value = http
+        .get(format!("{base}/api/v1/goods-receipts/{gr_id}"))
+        .bearer_auth(&t_viewer)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(gr_detail["data"]["lines"].as_array().unwrap().len(), 1);
+
+    let ord_detail: Value = http
+        .get(format!("{base}/api/v1/outbound-orders/{order_id}"))
+        .bearer_auth(&t_viewer)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(ord_detail["data"]["lines"].as_array().unwrap().len(), 1);
+
+    assert_eq!(
+        http.get(format!("{base}/api/v1/outbox/dlq"))
+            .bearer_auth(&t_operator)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        403
+    );
+
+    let dlq_id = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO wms.outbox (id, type, source, time, payload, attempts) \
+         VALUES ($1, 'com.ax.wms.test.dlq.v1', 'urn:ax:wms', NOW(), '{}'::jsonb, 10)",
+    )
+    .bind(dlq_id)
+    .execute(&db.pool)
+    .await
+    .unwrap();
+
+    let dlq_list: Value = http
+        .get(format!("{base}/api/v1/outbox/dlq"))
+        .bearer_auth(&t_admin)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(dlq_list["data"].as_array().unwrap().len(), 1);
+
+    let retry_res: Value = http
+        .post(format!("{base}/api/v1/outbox/{dlq_id}/retry"))
+        .bearer_auth(&t_admin)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(retry_res["data"]["status"], "QUEUED");
+
     db.cleanup().await;
 }

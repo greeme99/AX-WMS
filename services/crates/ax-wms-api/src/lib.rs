@@ -181,6 +181,11 @@ pub fn build_router(state: AppState) -> Router {
             post(handlers::control::create_direct_adjustment),
         )
         .route("/api/v1/audit-logs", get(handlers::control::list_audit_logs))
+        .route("/api/v1/outbox/dlq", get(handlers::control::list_outbox_dlq))
+        .route(
+            "/api/v1/outbox/:id/retry",
+            post(handlers::control::retry_outbox_event),
+        )
         // 라벨 · 패킹 리스트 · 랙 시각화
         .route("/api/v1/labels", get(handlers::labels::list_label_history))
         .route("/api/v1/labels/zpl", post(handlers::labels::generate_zpl_label))

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: AX-WMS API (Rust & Crate Hybrid Edition)
-  version: 1.9.0
+  version: 1.10.0
   description: >
     글로벌 12개 거점 제조·유통 통합 AX-WMS 계약.
     기존 G1~G3 API 100% 승계 + 하이브리드 확장(12거점/위험물 SoC/라벨/PDA).
@@ -64,6 +64,10 @@ paths:
     post: { summary: 직접 재고조정 (wms:approver, 음수재고 차단, Outbox stock.adjusted.v1), security: [{ bearerAuth: [] }], responses: { "201": { description: Created } } }
   /api/v1/audit-logs:
     get: { summary: 감사 로그 조회 (wms:viewer 또는 platform:auditor), security: [{ bearerAuth: [] }], responses: { "200": { description: OK } } }
+  /api/v1/outbox/dlq:
+    get: { summary: Outbox DLQ(재시도 초과) 목록 조회 (wms:admin), security: [{ bearerAuth: [] }], responses: { "200": { description: OK } } }
+  /api/v1/outbox/{id}/retry:
+    post: { summary: Outbox DLQ 단건 재처리 초기화 (wms:admin), security: [{ bearerAuth: [] }], responses: { "200": { description: OK } } }
   /api/v1/labels:
     get: { summary: 납품 라벨·패킹 리스트 출력 이력 조회, security: [{ bearerAuth: [] }], responses: { "200": { description: OK } } }
   /api/v1/labels/zpl:

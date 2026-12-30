@@ -96,11 +96,19 @@ pub async fn list_outbound_orders(
     Ok(Json(ApiResponse::ok(rows)))
 }
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OutboundOrderDetailResponse {
+    #[serde(flatten)]
+    pub order: OutboundOrderRow,
+    pub lines: Vec<ReconcileOrderLine>,
+}
+
 pub async fn get_outbound_order(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(id): Path<Uuid>,
-) -> Result<Json<ApiResponse<OutboundOrderRow>>, ProblemDetails> {
+) -> Result<Json<ApiResponse<OutboundOrderDetailResponse>>, ProblemDetails> {
     let ctx = state.authenticate(&headers, WmsRole::Viewer, false).await?;
     let pool = state.require_pool()?;
 
@@ -115,8 +123,21 @@ pub async fn get_outbound_order(
     .await
     .map_err(|_| ProblemDetails::internal("failed to load outbound order"))?;
 
-    let row = row.ok_or_else(|| ProblemDetails::bad_request("outbound order not found"))?;
-    Ok(Json(ApiResponse::ok(row)))
+    let order = row.ok_or_else(|| ProblemDetails::bad_request("outbound order not found"))?;
+    let lines: Vec<ReconcileOrderLine> = sqlx::query_as(
+        "SELECT id, source_line_id, sales_order_line_id, item_id, instructed_qty, \
+                allocated_qty, picked_qty, issued_qty, uom, lot_policy \
+         FROM wms.outbound_order_lines WHERE outbound_order_id = $1 ORDER BY id",
+    )
+    .bind(id)
+    .fetch_all(pool)
+    .await
+    .map_err(|_| ProblemDetails::internal("failed to load outbound order lines"))?;
+
+    Ok(Json(ApiResponse::ok(OutboundOrderDetailResponse {
+        order,
+        lines,
+    })))
 }
 
 /// 결정적 정렬 + `SELECT ... FOR UPDATE` + `version + 1` 기반 재고 할당.
