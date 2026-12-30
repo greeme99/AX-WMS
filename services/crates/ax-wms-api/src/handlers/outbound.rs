@@ -4,7 +4,7 @@ use crate::state::AppState;
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
 use axum::Json;
-use chrono::NaiveDateTime;
+use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
@@ -25,7 +25,7 @@ pub struct OutboundOrderRow {
     pub company_code: String,
     pub warehouse_code: String,
     pub sales_order_id: Uuid,
-    pub requested_ship_at: NaiveDateTime,
+    pub requested_ship_at: DateTime<Utc>,
     pub status: String,
 }
 
