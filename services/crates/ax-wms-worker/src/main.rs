@@ -60,9 +60,12 @@ async fn relay_business_outbox(pool: &PgPool, http: &reqwest::Client, cfg: &Work
         let time = payload.get("time").cloned().unwrap_or(Value::Null);
 
         let mut all_ok = true;
-        for line in &lines {
+        for (idx, line) in lines.iter().enumerate() {
+            // Deterministic id: same outbox event + same line index → same UUID on retry.
+            // ERP uses this as inbox_events PK to block duplicates.
+            let line_id = Uuid::new_v5(&id, idx.to_be_bytes().as_slice());
             let per_line_envelope = serde_json::json!({
-                "id": Uuid::new_v4(),
+                "id": line_id,
                 "type": &event_type,
                 "source": source,
                 "time": time,
@@ -209,4 +212,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use uuid::Uuid;
+    #[test]
+    fn test_deterministic_line_id() {
+        let id = Uuid::parse_str("110ecb35-0f66-4c74-8d7d-c35a2cd208be").unwrap();
+        let id0a = Uuid::new_v5(&id, 0usize.to_be_bytes().as_slice());
+        let id0b = Uuid::new_v5(&id, 0usize.to_be_bytes().as_slice());
+        let id1 = Uuid::new_v5(&id, 1usize.to_be_bytes().as_slice());
+        assert_eq!(id0a, id0b, "same input should produce same UUID");
+        assert_ne!(id0a, id1, "different index should produce different UUID");
+        assert_eq!(id0a.get_version_num(), 5, "should be v5");
+        println!("v5 idx=0: {}", id0a);
+        println!("v5 idx=1: {}", id1);
+    }
 }
