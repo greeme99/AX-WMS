@@ -12,6 +12,24 @@ struct WorkerConfig {
     goods_issue_url: Option<String>,
     archive_url: Option<String>,
     internal_secret: String,
+    max_attempts: i32,
+    backoff_base_ms: u64,
+    backoff_cap_ms: u64,
+}
+
+fn compute_backoff_ms(attempts: i32, base_ms: u64, cap_ms: u64) -> u64 {
+    let exp = (attempts - 1).max(0).min(20) as u32;
+    let backoff = base_ms.saturating_mul(2u64.saturating_pow(exp));
+    backoff.min(cap_ms)
+}
+
+#[derive(sqlx::FromRow)]
+struct OutboxRow {
+    id: Uuid,
+    #[sqlx(rename = "type")]
+    event_type: String,
+    payload: Value,
+    attempts: i32,
 }
 
 async fn relay_business_outbox(pool: &PgPool, http: &reqwest::Client, cfg: &WorkerConfig) {
@@ -23,9 +41,11 @@ async fn relay_business_outbox(pool: &PgPool, http: &reqwest::Client, cfg: &Work
         return;
     };
 
-    let rows: Vec<(Uuid, String, Value)> = match sqlx::query_as(
-        "SELECT id, type, payload FROM wms.outbox \
-         WHERE published_at IS NULL AND type = 'com.ax.wms.goods-issue.recorded.v1' AND attempts < 10 \
+    let rows: Vec<OutboxRow> = match sqlx::query_as(
+        "SELECT id, type, payload, attempts FROM wms.outbox \
+         WHERE published_at IS NULL \
+           AND type = 'com.ax.wms.goods-issue.recorded.v1' \
+           AND (next_retry_at IS NULL OR next_retry_at <= NOW()) \
          ORDER BY created_at ASC LIMIT 20 FOR UPDATE SKIP LOCKED",
     )
     .fetch_all(&mut *tx)
@@ -38,7 +58,7 @@ async fn relay_business_outbox(pool: &PgPool, http: &reqwest::Client, cfg: &Work
         }
     };
 
-    for (id, event_type, payload) in rows {
+    for OutboxRow { id, event_type, payload, attempts } in rows {
         // ERP expects one DomainEventEnvelope<GoodsIssuePayload> per SI line,
         // but WMS stores a single event with data.lines[]. Split here.
         let lines = payload
@@ -104,10 +124,29 @@ async fn relay_business_outbox(pool: &PgPool, http: &reqwest::Client, cfg: &Work
             .await;
             tracing::info!(%id, %event_type, lines = lines.len(), "relayed goods-issue lines to ERP");
         } else {
-            let _ = sqlx::query("UPDATE wms.outbox SET attempts = attempts + 1 WHERE id = $1")
+            let next_attempts = attempts + 1;
+            if cfg.max_attempts > 0 && next_attempts >= cfg.max_attempts {
+                let _ = sqlx::query(
+                    "UPDATE wms.outbox SET attempts = $2, archived_at = NOW() WHERE id = $1",
+                )
                 .bind(id)
+                .bind(next_attempts)
                 .execute(&mut *tx)
                 .await;
+                tracing::error!(%id, %event_type, attempts = next_attempts, "moved to DLQ after max attempts");
+            } else {
+                let backoff_ms = compute_backoff_ms(next_attempts, cfg.backoff_base_ms, cfg.backoff_cap_ms);
+                let _ = sqlx::query(
+                    "UPDATE wms.outbox SET attempts = $2, \
+                     next_retry_at = NOW() + ($3 || ' milliseconds')::interval WHERE id = $1",
+                )
+                .bind(id)
+                .bind(next_attempts)
+                .bind(backoff_ms.to_string())
+                .execute(&mut *tx)
+                .await;
+                tracing::warn!(%id, %event_type, attempts = next_attempts, backoff_ms, "relay failed, scheduled retry");
+            }
         }
     }
 
@@ -170,11 +209,27 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .and_then(|v| v.parse().ok())
         .unwrap_or(2000);
 
+    let max_attempts: i32 = env::var("WMS_WORKER_MAX_ATTEMPTS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0); // 0 = unlimited
+    let backoff_base_ms: u64 = env::var("WMS_WORKER_BACKOFF_BASE_MS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(1000);
+    let backoff_cap_ms: u64 = env::var("WMS_WORKER_BACKOFF_CAP_MS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(60_000);
+
     let cfg = WorkerConfig {
         goods_issue_url: env::var("OUTBOX_HTTP_GOODS_ISSUE_URL").ok(),
         archive_url: env::var("ARCHIVE_URL").ok(),
         internal_secret: env::var("INTERNAL_EVENT_SECRET")
             .unwrap_or_else(|_| "ax-internal-dev-secret".to_string()),
+        max_attempts,
+        backoff_base_ms,
+        backoff_cap_ms,
     };
 
     let http = reqwest::Client::builder()
@@ -216,7 +271,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 #[cfg(test)]
 mod tests {
+    use super::compute_backoff_ms;
     use uuid::Uuid;
+
+    #[test]
+    fn test_compute_backoff_ms() {
+        assert_eq!(compute_backoff_ms(1, 1000, 60_000), 1000);
+        assert_eq!(compute_backoff_ms(2, 1000, 60_000), 2000);
+        assert_eq!(compute_backoff_ms(3, 1000, 60_000), 4000);
+        assert_eq!(compute_backoff_ms(7, 1000, 60_000), 60_000); // capped
+        assert_eq!(compute_backoff_ms(0, 1000, 60_000), 1000); // floor
+    }
+
     #[test]
     fn test_deterministic_line_id() {
         let id = Uuid::parse_str("110ecb35-0f66-4c74-8d7d-c35a2cd208be").unwrap();
