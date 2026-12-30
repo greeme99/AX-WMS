@@ -21,9 +21,11 @@ use wms_master_sync::{
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ErpShipmentInstructionLine {
+    #[serde(alias = "lineId")]
     pub source_line_id: Uuid,
     pub sales_order_line_id: Uuid,
     pub item_id: Uuid,
+    #[serde(alias = "quantity")]
     pub instructed_qty: Decimal,
     pub uom: String,
     #[serde(default = "default_lot_policy")]
@@ -39,7 +41,7 @@ fn default_lot_policy() -> String {
 pub struct ErpShipmentInstructionIssued {
     pub shipment_instruction_id: Uuid,
     pub shipment_instruction_no: String,
-    #[serde(default = "default_ver")]
+    #[serde(default = "default_ver", alias = "version")]
     pub source_version: i32,
     pub company_code: String,
     pub warehouse_code: String,
@@ -475,4 +477,31 @@ pub async fn mdm_partner_upserted(
     )
     .await?;
     Ok(Json(ApiResponse::ok(decision)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// ax-erp-worker가 실제로 보내는 필드명(lineId/quantity/version) 계약 회귀 테스트.
+    #[test]
+    fn accepts_erp_shipment_instruction_contract() {
+        let line_id = Uuid::new_v4();
+        let e: CloudEvent<ErpShipmentInstructionIssued> =
+            serde_json::from_value(serde_json::json!({
+                "specversion": "1.0", "id": Uuid::new_v4(), "source": "ax-erp", "time": "2026-12-30T00:00:00Z",
+                "type": "com.ax.erp.shipment-instruction.issued.v1",
+                "data": {
+                    "shipmentInstructionId": Uuid::new_v4(), "shipmentInstructionNo": "SI-1",
+                    "version": 2, "companyCode": "AX", "warehouseCode": "WH-FG-01",
+                    "salesOrderId": Uuid::new_v4(), "requestedShipAt": "2026-12-30T00:00:00Z",
+                    "lines": [{"lineId": line_id, "salesOrderLineId": Uuid::new_v4(),
+                        "itemId": Uuid::new_v4(), "quantity": "5.000", "uom": "EA", "lotPolicy": "NONE"}]
+                }
+            }))
+            .unwrap();
+        assert_eq!(e.data.source_version, 2);
+        assert_eq!(e.data.lines[0].source_line_id, line_id);
+        assert_eq!(e.data.lines[0].instructed_qty, Decimal::new(5, 0));
+    }
 }
