@@ -378,3 +378,30 @@ async fn apply_qms_hold_delta(
 
     Ok(Json(ApiResponse::ok(SyncDecision::Applied)))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// ax-erp-worker가 실제로 보내는 필드명(lineId/quantity/version) 계약 회귀 테스트.
+    #[test]
+    fn accepts_erp_shipment_instruction_contract() {
+        let line_id = Uuid::new_v4();
+        let e: CloudEvent<ErpShipmentInstructionIssued> =
+            serde_json::from_value(serde_json::json!({
+                "specversion": "1.0", "id": Uuid::new_v4(), "source": "ax-erp", "time": "2026-12-30T00:00:00Z",
+                "type": "com.ax.erp.shipment-instruction.issued.v1",
+                "data": {
+                    "shipmentInstructionId": Uuid::new_v4(), "shipmentInstructionNo": "SI-1",
+                    "version": 2, "companyCode": "AX", "warehouseCode": "WH-FG-01",
+                    "salesOrderId": Uuid::new_v4(), "requestedShipAt": "2026-12-30T00:00:00Z",
+                    "lines": [{"lineId": line_id, "salesOrderLineId": Uuid::new_v4(),
+                        "itemId": Uuid::new_v4(), "quantity": "5.000", "uom": "EA", "lotPolicy": "NONE"}]
+                }
+            }))
+            .unwrap();
+        assert_eq!(e.data.source_version, 2);
+        assert_eq!(e.data.lines[0].source_line_id, line_id);
+        assert_eq!(e.data.lines[0].instructed_qty, Decimal::new(5, 0));
+    }
+}
