@@ -20,9 +20,11 @@ use wms_master_sync::{
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ErpShipmentInstructionLine {
+    #[serde(alias = "lineId")]
     pub source_line_id: Uuid,
     pub sales_order_line_id: Uuid,
     pub item_id: Uuid,
+    #[serde(alias = "quantity")]
     pub instructed_qty: Decimal,
     pub uom: String,
     #[serde(default = "default_lot_policy")]
@@ -38,7 +40,7 @@ fn default_lot_policy() -> String {
 pub struct ErpShipmentInstructionIssued {
     pub shipment_instruction_id: Uuid,
     pub shipment_instruction_no: String,
-    #[serde(default = "default_ver")]
+    #[serde(default = "default_ver", alias = "version")]
     pub source_version: i32,
     pub company_code: String,
     pub warehouse_code: String,

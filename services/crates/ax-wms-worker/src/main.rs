@@ -39,38 +39,72 @@ async fn relay_business_outbox(pool: &PgPool, http: &reqwest::Client, cfg: &Work
     };
 
     for (id, event_type, payload) in rows {
-        let res = http
-            .post(target_url)
-            .header("x-internal-event-secret", &cfg.internal_secret)
-            .json(&payload)
-            .send()
-            .await;
+        // ERP expects one DomainEventEnvelope<GoodsIssuePayload> per SI line,
+        // but WMS stores a single event with data.lines[]. Split here.
+        let lines = payload
+            .pointer("/data/lines")
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default();
 
-        match res {
-            Ok(resp) if resp.status().is_success() => {
-                let _ = sqlx::query(
-                    "UPDATE wms.outbox SET published_at = NOW(), attempts = attempts + 1 WHERE id = $1",
-                )
+        if lines.is_empty() {
+            tracing::warn!(%id, "goods-issue event has no lines, skipping");
+            let _ = sqlx::query("UPDATE wms.outbox SET attempts = attempts + 1 WHERE id = $1")
                 .bind(id)
                 .execute(&mut *tx)
                 .await;
-                tracing::info!(%id, %event_type, "relayed outbox event to ERP");
+            continue;
+        }
+
+        let source = payload.get("source").and_then(|v| v.as_str()).unwrap_or("urn:ax:wms");
+        let time = payload.get("time").cloned().unwrap_or(Value::Null);
+
+        let mut all_ok = true;
+        for line in &lines {
+            let per_line_envelope = serde_json::json!({
+                "id": Uuid::new_v4(),
+                "type": &event_type,
+                "source": source,
+                "time": time,
+                "data": line,
+            });
+
+            let res = http
+                .post(target_url)
+                .header("x-internal-event-secret", &cfg.internal_secret)
+                .json(&per_line_envelope)
+                .send()
+                .await;
+
+            match res {
+                Ok(resp) if resp.status().is_success() => {}
+                Ok(resp) => {
+                    let status = resp.status();
+                    tracing::warn!(%id, %event_type, %status, "ERP relay returned non-2xx for line");
+                    all_ok = false;
+                    break;
+                }
+                Err(e) => {
+                    tracing::warn!(%id, %event_type, error = %e, "ERP relay request failed for line");
+                    all_ok = false;
+                    break;
+                }
             }
-            Ok(resp) => {
-                let status = resp.status();
-                let _ = sqlx::query("UPDATE wms.outbox SET attempts = attempts + 1 WHERE id = $1")
-                    .bind(id)
-                    .execute(&mut *tx)
-                    .await;
-                tracing::warn!(%id, %event_type, %status, "ERP relay returned non-2xx");
-            }
-            Err(e) => {
-                let _ = sqlx::query("UPDATE wms.outbox SET attempts = attempts + 1 WHERE id = $1")
-                    .bind(id)
-                    .execute(&mut *tx)
-                    .await;
-                tracing::warn!(%id, %event_type, error = %e, "ERP relay request failed");
-            }
+        }
+
+        if all_ok {
+            let _ = sqlx::query(
+                "UPDATE wms.outbox SET published_at = NOW(), attempts = attempts + 1 WHERE id = $1",
+            )
+            .bind(id)
+            .execute(&mut *tx)
+            .await;
+            tracing::info!(%id, %event_type, lines = lines.len(), "relayed goods-issue lines to ERP");
+        } else {
+            let _ = sqlx::query("UPDATE wms.outbox SET attempts = attempts + 1 WHERE id = $1")
+                .bind(id)
+                .execute(&mut *tx)
+                .await;
         }
     }
 
