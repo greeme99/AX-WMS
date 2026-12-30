@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: AX-WMS API (Rust & Crate Hybrid Edition)
-  version: 1.10.0
+  version: 1.11.0
   description: >
     글로벌 12개 거점 제조·유통 통합 AX-WMS 계약.
     기존 G1~G3 API 100% 승계 + 하이브리드 확장(12거점/위험물 SoC/라벨/PDA).
@@ -128,6 +128,8 @@ paths:
     post: { summary: MDM Snapshot Pull 부트스트랩 트리거 (STD-ARC-13), responses: { "200": { description: OK } } }
   /api/v1/internal/warehouses/snapshot:
     get: { summary: MES/ERP용 Canonical Warehouse UUID 스냅샷 Pull (P63/P68), responses: { "200": { description: OK } } }
+  /api/v1/internal/locations/snapshot:
+    get: { summary: MES/ERP/EHS용 Canonical Location SSOT 스냅샷 Pull, responses: { "200": { description: OK } } }
   /api/v1/outbound-orders/by-instruction/{shipmentInstructionId}:
     get: { summary: ERP 출하지시 UUID 기준 Pre-dispatch/Unknown-Outcome LOT 대사 (P63/P68), responses: { "200": { description: OK } } }
   /api/v1/mes/material-issues:

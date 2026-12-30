@@ -294,6 +294,11 @@ pub async fn create_location(
     let wh_company = wh_company.ok_or_else(|| ProblemDetails::bad_request("warehouse not found"))?;
     ctx.require_company(&wh_company)?;
 
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| ProblemDetails::internal("failed to start transaction"))?;
+
     let row: LocationRow = sqlx::query_as(
         "INSERT INTO wms.locations \
          (id, warehouse_id, code, type, zone_code, rack_code, hazmat_class, max_soc_pct) \
@@ -308,11 +313,64 @@ pub async fn create_location(
     .bind(&req.rack_code)
     .bind(&req.hazmat_class)
     .bind(req.max_soc_pct)
-    .fetch_one(pool)
+    .fetch_one(&mut *tx)
     .await
     .map_err(|_| ProblemDetails::conflict("location code already exists in warehouse"))?;
 
+    record_audit_tx(
+        &mut tx,
+        &ctx.sub,
+        &ctx.company_code,
+        "LOCATION_CREATED",
+        "location",
+        Some(&row.id.to_string()),
+        None,
+    )
+    .await?;
+
+    insert_outbox_tx(
+        &mut tx,
+        "com.ax.wms.location.synced.v1",
+        Some(row.code.clone()),
+        &serde_json::json!({
+            "locationId": row.id,
+            "warehouseId": row.warehouse_id,
+            "companyCode": ctx.company_code,
+            "locationCode": row.code,
+            "type": row.loc_type,
+            "zoneCode": row.zone_code,
+            "status": row.status,
+            "hazmatClass": row.hazmat_class,
+            "maxSocPct": row.max_soc_pct,
+        }),
+    )
+    .await?;
+
+    tx.commit()
+        .await
+        .map_err(|_| ProblemDetails::internal("failed to commit location"))?;
+
     Ok((StatusCode::CREATED, Json(ApiResponse::ok(row))))
+}
+
+/// MES/ERP/EHS용 Canonical Location SSOT 스냅샷 Pull (`GET /api/v1/internal/locations/snapshot`).
+pub async fn get_internal_locations_snapshot(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<ApiResponse<Vec<LocationRow>>>, ProblemDetails> {
+    state.verify_internal(&headers)?;
+    let pool = state.require_pool()?;
+
+    let rows: Vec<LocationRow> = sqlx::query_as(
+        "SELECT id, warehouse_id, code, type AS loc_type, status, zone_code, \
+                rack_code, hazmat_class, max_soc_pct \
+         FROM wms.locations ORDER BY warehouse_id, code",
+    )
+    .fetch_all(pool)
+    .await
+    .map_err(|_| ProblemDetails::internal("failed to load location snapshot"))?;
+
+    Ok(Json(ApiResponse::ok(rows)))
 }
 
 pub async fn list_stock(

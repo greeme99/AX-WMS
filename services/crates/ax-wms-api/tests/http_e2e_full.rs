@@ -583,7 +583,7 @@ async fn http_e2e_full_wms_lifecycle() {
         .fetch_one(&db.pool)
         .await
         .unwrap();
-    assert_eq!(outbox_cnt, 6); // 2 WH_SYNC + GR + GI + STO + ADJUSTMENT
+    assert_eq!(outbox_cnt, 8); // 2 WH_SYNC + 2 LOC_SYNC + GR + GI + STO + ADJUSTMENT
 
     // [8] QMS 품질 Hold (2 EA 격리 + 중복 멱등) → Release (2 EA 복원)
     let hold_ev_id = Uuid::new_v4();
@@ -991,6 +991,40 @@ async fn http_e2e_full_wms_lifecycle() {
         .await
         .unwrap();
     assert_eq!(retry_res["data"]["status"], "QUEUED");
+
+    // [13] 로케이션 SSOT 스냅샷 · 로케이션 목록 · 재고 스냅샷(PP/MRP) 조회
+    let loc_snap: Value = http
+        .get(format!("{base}/api/v1/internal/locations/snapshot"))
+        .header("x-internal-event-secret", "e2e-secret")
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(loc_snap["data"].as_array().unwrap().len(), 2);
+
+    let locs: Value = http
+        .get(format!("{base}/api/v1/locations?warehouseId={wh_src_id}"))
+        .bearer_auth(&t_viewer)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(locs["data"].as_array().unwrap().len(), 1);
+
+    let stock_snap: Value = http
+        .get(format!("{base}/api/v1/stock/snapshot"))
+        .bearer_auth(&t_viewer)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(!stock_snap["data"]["items"].as_array().unwrap().is_empty());
 
     db.cleanup().await;
 }

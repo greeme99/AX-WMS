@@ -293,6 +293,10 @@ pub fn build_router(state: AppState) -> Router {
             get(handlers::inventory::get_internal_warehouses_snapshot),
         )
         .route(
+            "/api/v1/internal/locations/snapshot",
+            get(handlers::inventory::get_internal_locations_snapshot),
+        )
+        .route(
             "/api/v1/mes/material-issues",
             post(handlers::mes::issue_material_to_mes),
         )
