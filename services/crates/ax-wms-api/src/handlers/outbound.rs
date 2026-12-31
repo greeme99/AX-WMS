@@ -558,21 +558,22 @@ pub async fn confirm_goods_issue(
         .await
         .map_err(|_| ProblemDetails::internal("failed to update outbound order status"))?;
 
-    insert_outbox_tx(
-        &mut tx,
-        "com.ax.wms.goods-issue.recorded.v1",
-        Some(order.shipment_instruction_no.clone()),
-        &serde_json::json!({
-            "outboundOrderId": order.id,
-            "shipmentInstructionId": order.shipment_instruction_id,
-            "shipmentInstructionNo": order.shipment_instruction_no,
-            "companyCode": order.company_code,
-            "warehouseCode": order.warehouse_code,
-            "status": next_status,
-            "lines": event_lines,
-        }),
-    )
-    .await?;
+    // ERP 통합계약(GoodsIssuePayload): 출고 라인마다 refType/refId/quantity를 최상위에 둔 이벤트 1건.
+    for mut data in event_lines {
+        data["outboundOrderId"] = serde_json::json!(order.id);
+        data["shipmentInstructionId"] = serde_json::json!(order.shipment_instruction_id);
+        data["shipmentInstructionNo"] = serde_json::json!(order.shipment_instruction_no);
+        data["companyCode"] = serde_json::json!(order.company_code);
+        data["warehouseCode"] = serde_json::json!(order.warehouse_code);
+        data["status"] = serde_json::json!(next_status);
+        insert_outbox_tx(
+            &mut tx,
+            "com.ax.wms.goods-issue.recorded.v1",
+            Some(order.shipment_instruction_no.clone()),
+            &data,
+        )
+        .await?;
+    }
 
     record_audit_tx(
         &mut tx,
