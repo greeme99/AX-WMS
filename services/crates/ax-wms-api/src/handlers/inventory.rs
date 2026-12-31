@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 use uuid::Uuid;
 use wms_core::auth::WmsRole;
+use wms_core::events::insert_outbox_tx;
 use wms_core::idempotency::record_audit_tx;
 use wms_core::problem::ProblemDetails;
 use wms_core::ApiResponse;
@@ -204,11 +205,50 @@ pub async fn create_warehouse(
     )
     .await?;
 
+    // MES/ERP canonical Warehouse UUID 동기화용 Outbox 발행 (P63/P68 대응, STD-ARC-13 SSOT)
+    insert_outbox_tx(
+        &mut tx,
+        "com.ax.wms.warehouse.synced.v1",
+        Some(row.code.clone()),
+        &serde_json::json!({
+            "warehouseId": row.id,
+            "companyCode": row.company_code,
+            "warehouseCode": row.code,
+            "name": row.name,
+            "plantCode": row.plant_code,
+            "warehouseType": row.warehouse_type,
+            "countryCode": row.country_code,
+            "timezone": row.timezone,
+            "status": row.status,
+            "sourceVersion": 1,
+        }),
+    )
+    .await?;
+
     tx.commit()
         .await
         .map_err(|_| ProblemDetails::internal("failed to commit warehouse"))?;
 
     Ok((StatusCode::CREATED, Json(ApiResponse::ok(row))))
+}
+
+/// MES/ERP용 Canonical Warehouse UUID 스냅샷 Pull API (`GET /api/v1/internal/warehouses/snapshot`).
+pub async fn get_internal_warehouses_snapshot(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<ApiResponse<Vec<WarehouseRow>>>, ProblemDetails> {
+    state.verify_internal(&headers)?;
+    let pool = state.require_pool()?;
+
+    let rows: Vec<WarehouseRow> = sqlx::query_as(
+        "SELECT id, code, name, company_code, plant_code, warehouse_type, country_code, timezone, status \
+         FROM wms.warehouses ORDER BY company_code, code",
+    )
+    .fetch_all(pool)
+    .await
+    .map_err(|_| ProblemDetails::internal("failed to load warehouse snapshot"))?;
+
+    Ok(Json(ApiResponse::ok(rows)))
 }
 
 pub async fn list_locations(
@@ -254,6 +294,11 @@ pub async fn create_location(
     let wh_company = wh_company.ok_or_else(|| ProblemDetails::bad_request("warehouse not found"))?;
     ctx.require_company(&wh_company)?;
 
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| ProblemDetails::internal("failed to start transaction"))?;
+
     let row: LocationRow = sqlx::query_as(
         "INSERT INTO wms.locations \
          (id, warehouse_id, code, type, zone_code, rack_code, hazmat_class, max_soc_pct) \
@@ -268,11 +313,64 @@ pub async fn create_location(
     .bind(&req.rack_code)
     .bind(&req.hazmat_class)
     .bind(req.max_soc_pct)
-    .fetch_one(pool)
+    .fetch_one(&mut *tx)
     .await
     .map_err(|_| ProblemDetails::conflict("location code already exists in warehouse"))?;
 
+    record_audit_tx(
+        &mut tx,
+        &ctx.sub,
+        &ctx.company_code,
+        "LOCATION_CREATED",
+        "location",
+        Some(&row.id.to_string()),
+        None,
+    )
+    .await?;
+
+    insert_outbox_tx(
+        &mut tx,
+        "com.ax.wms.location.synced.v1",
+        Some(row.code.clone()),
+        &serde_json::json!({
+            "locationId": row.id,
+            "warehouseId": row.warehouse_id,
+            "companyCode": ctx.company_code,
+            "locationCode": row.code,
+            "type": row.loc_type,
+            "zoneCode": row.zone_code,
+            "status": row.status,
+            "hazmatClass": row.hazmat_class,
+            "maxSocPct": row.max_soc_pct,
+        }),
+    )
+    .await?;
+
+    tx.commit()
+        .await
+        .map_err(|_| ProblemDetails::internal("failed to commit location"))?;
+
     Ok((StatusCode::CREATED, Json(ApiResponse::ok(row))))
+}
+
+/// MES/ERP/EHS용 Canonical Location SSOT 스냅샷 Pull (`GET /api/v1/internal/locations/snapshot`).
+pub async fn get_internal_locations_snapshot(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<ApiResponse<Vec<LocationRow>>>, ProblemDetails> {
+    state.verify_internal(&headers)?;
+    let pool = state.require_pool()?;
+
+    let rows: Vec<LocationRow> = sqlx::query_as(
+        "SELECT id, warehouse_id, code, type AS loc_type, status, zone_code, \
+                rack_code, hazmat_class, max_soc_pct \
+         FROM wms.locations ORDER BY warehouse_id, code",
+    )
+    .fetch_all(pool)
+    .await
+    .map_err(|_| ProblemDetails::internal("failed to load location snapshot"))?;
+
+    Ok(Json(ApiResponse::ok(rows)))
 }
 
 pub async fn list_stock(
@@ -338,4 +436,164 @@ pub async fn get_stock_snapshot(
         as_of_utc: Utc::now(),
         items,
     })))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LedgerQuery {
+    pub warehouse_id: Option<Uuid>,
+    pub item_id: Option<Uuid>,
+    pub movement_type: Option<String>,
+}
+
+#[derive(Debug, Serialize, FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct StockLedgerRow {
+    pub id: Uuid,
+    pub warehouse_id: Uuid,
+    pub location_id: Uuid,
+    pub item_id: Uuid,
+    pub lot_no: String,
+    pub uom: String,
+    pub movement_type: String,
+    pub quantity: Decimal,
+    pub balance_after: Decimal,
+    pub reference_type: String,
+    pub reference_id: Uuid,
+    pub occurred_at: DateTime<Utc>,
+}
+
+/// Append-only 재고 이동 원장 조회 (`GET /api/v1/inventory/ledger`).
+pub async fn list_stock_ledger(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<LedgerQuery>,
+) -> Result<Json<ApiResponse<Vec<StockLedgerRow>>>, ProblemDetails> {
+    let ctx = state.authenticate(&headers, WmsRole::Viewer, false).await?;
+    let pool = state.require_pool()?;
+
+    let rows: Vec<StockLedgerRow> = sqlx::query_as(
+        "SELECT l.id, l.warehouse_id, l.location_id, l.item_id, l.lot_no, l.uom, \
+                l.movement_type, l.quantity, l.balance_after, l.reference_type, l.reference_id, l.occurred_at \
+         FROM wms.stock_ledger_entries l \
+         JOIN wms.warehouses w ON w.id = l.warehouse_id \
+         WHERE w.company_code = $1 \
+           AND ($2::uuid IS NULL OR l.warehouse_id = $2) \
+           AND ($3::uuid IS NULL OR l.item_id = $3) \
+           AND ($4::text IS NULL OR l.movement_type = $4) \
+         ORDER BY l.occurred_at DESC LIMIT 200",
+    )
+    .bind(&ctx.company_code)
+    .bind(q.warehouse_id)
+    .bind(q.item_id)
+    .bind(&q.movement_type)
+    .fetch_all(pool)
+    .await
+    .map_err(|_| ProblemDetails::internal("failed to list stock ledger"))?;
+
+    Ok(Json(ApiResponse::ok(rows)))
+}
+
+#[derive(Debug, Serialize, FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct ItemReferenceRow {
+    pub item_id: Uuid,
+    pub item_code: String,
+    pub item_name: String,
+    pub base_uom: String,
+    pub status: String,
+    pub company_code: String,
+    pub revision: String,
+}
+
+/// MDM 품목 Projection 목록 조회 (`GET /api/v1/items`).
+pub async fn list_items(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<ApiResponse<Vec<ItemReferenceRow>>>, ProblemDetails> {
+    let ctx = state.authenticate(&headers, WmsRole::Viewer, false).await?;
+    let pool = state.require_pool()?;
+
+    let rows: Vec<ItemReferenceRow> = sqlx::query_as(
+        "SELECT item_id, item_code, item_name, base_uom, status, company_code, revision \
+         FROM wms.item_references WHERE company_code = $1 ORDER BY item_code LIMIT 200",
+    )
+    .bind(&ctx.company_code)
+    .fetch_all(pool)
+    .await
+    .map_err(|_| ProblemDetails::internal("failed to list item references"))?;
+
+    Ok(Json(ApiResponse::ok(rows)))
+}
+
+#[derive(Debug, Serialize, FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct PartnerProjectionRow {
+    pub mdm_partner_id: Uuid,
+    pub company_code: String,
+    pub partner_code: String,
+    pub partner_name: String,
+    pub partner_type: String,
+    pub source_version: i64,
+}
+
+/// MDM 거래처 Projection 목록 조회 (`GET /api/v1/partners`).
+pub async fn list_partners(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<ApiResponse<Vec<PartnerProjectionRow>>>, ProblemDetails> {
+    let ctx = state.authenticate(&headers, WmsRole::Viewer, false).await?;
+    let pool = state.require_pool()?;
+
+    let rows: Vec<PartnerProjectionRow> = sqlx::query_as(
+        "SELECT mdm_partner_id, company_code, partner_code, partner_name, partner_type, source_version \
+         FROM wms.partner_projections WHERE company_code = $1 ORDER BY partner_code LIMIT 200",
+    )
+    .bind(&ctx.company_code)
+    .fetch_all(pool)
+    .await
+    .map_err(|_| ProblemDetails::internal("failed to list partner projections"))?;
+
+    Ok(Json(ApiResponse::ok(rows)))
+}
+
+#[derive(Debug, Serialize, FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct InventorySummaryRow {
+    pub warehouse_id: Uuid,
+    pub warehouse_code: String,
+    pub total_on_hand: Decimal,
+    pub total_allocated: Decimal,
+    pub total_hold: Decimal,
+    pub total_available: Decimal,
+    pub distinct_items: i64,
+}
+
+/// 창고별 재고 총괄 요약 조회 (`GET /api/v1/inventory/summary`).
+pub async fn get_inventory_summary(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<ApiResponse<Vec<InventorySummaryRow>>>, ProblemDetails> {
+    let ctx = state.authenticate(&headers, WmsRole::Viewer, false).await?;
+    let pool = state.require_pool()?;
+
+    let rows: Vec<InventorySummaryRow> = sqlx::query_as(
+        "SELECT w.id AS warehouse_id, w.code AS warehouse_code, \
+                COALESCE(SUM(b.on_hand), 0) AS total_on_hand, \
+                COALESCE(SUM(b.allocated), 0) AS total_allocated, \
+                COALESCE(SUM(b.hold), 0) AS total_hold, \
+                COALESCE(SUM(b.on_hand - b.allocated - b.hold), 0) AS total_available, \
+                COUNT(DISTINCT b.item_id) FILTER (WHERE b.on_hand > 0) AS distinct_items \
+         FROM wms.warehouses w \
+         LEFT JOIN wms.stock_balances b ON b.warehouse_id = w.id \
+         WHERE w.company_code = $1 \
+         GROUP BY w.id, w.code \
+         ORDER BY w.code",
+    )
+    .bind(&ctx.company_code)
+    .fetch_all(pool)
+    .await
+    .map_err(|_| ProblemDetails::internal("failed to query inventory summary"))?;
+
+    Ok(Json(ApiResponse::ok(rows)))
 }

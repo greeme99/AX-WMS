@@ -55,6 +55,13 @@ impl IsolatedTestDb {
         pool.execute(hybrid_sql)
             .await
             .expect("hybrid extension migration failed");
+        for sql in [
+            include_str!("../migrations/202612300001_wms_timestamp_alignment.sql"),
+            include_str!("../migrations/202612300002_outbox_retry_backoff.sql"),
+            include_str!("../migrations/202612300003_stock_balances_updated_at_default.sql"),
+        ] {
+            pool.execute(sql).await.expect("follow-up migration failed");
+        }
 
         Self {
             admin_url,

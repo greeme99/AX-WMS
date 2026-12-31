@@ -96,11 +96,19 @@ pub async fn list_outbound_orders(
     Ok(Json(ApiResponse::ok(rows)))
 }
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OutboundOrderDetailResponse {
+    #[serde(flatten)]
+    pub order: OutboundOrderRow,
+    pub lines: Vec<ReconcileOrderLine>,
+}
+
 pub async fn get_outbound_order(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(id): Path<Uuid>,
-) -> Result<Json<ApiResponse<OutboundOrderRow>>, ProblemDetails> {
+) -> Result<Json<ApiResponse<OutboundOrderDetailResponse>>, ProblemDetails> {
     let ctx = state.authenticate(&headers, WmsRole::Viewer, false).await?;
     let pool = state.require_pool()?;
 
@@ -115,8 +123,21 @@ pub async fn get_outbound_order(
     .await
     .map_err(|_| ProblemDetails::internal("failed to load outbound order"))?;
 
-    let row = row.ok_or_else(|| ProblemDetails::bad_request("outbound order not found"))?;
-    Ok(Json(ApiResponse::ok(row)))
+    let order = row.ok_or_else(|| ProblemDetails::bad_request("outbound order not found"))?;
+    let lines: Vec<ReconcileOrderLine> = sqlx::query_as(
+        "SELECT id, source_line_id, sales_order_line_id, item_id, instructed_qty, \
+                allocated_qty, picked_qty, issued_qty, uom, lot_policy \
+         FROM wms.outbound_order_lines WHERE outbound_order_id = $1 ORDER BY id",
+    )
+    .bind(id)
+    .fetch_all(pool)
+    .await
+    .map_err(|_| ProblemDetails::internal("failed to load outbound order lines"))?;
+
+    Ok(Json(ApiResponse::ok(OutboundOrderDetailResponse {
+        order,
+        lines,
+    })))
 }
 
 /// 결정적 정렬 + `SELECT ... FOR UPDATE` + `version + 1` 기반 재고 할당.
@@ -537,21 +558,22 @@ pub async fn confirm_goods_issue(
         .await
         .map_err(|_| ProblemDetails::internal("failed to update outbound order status"))?;
 
-    insert_outbox_tx(
-        &mut tx,
-        "com.ax.wms.goods-issue.recorded.v1",
-        Some(order.shipment_instruction_no.clone()),
-        &serde_json::json!({
-            "outboundOrderId": order.id,
-            "shipmentInstructionId": order.shipment_instruction_id,
-            "shipmentInstructionNo": order.shipment_instruction_no,
-            "companyCode": order.company_code,
-            "warehouseCode": order.warehouse_code,
-            "status": next_status,
-            "lines": event_lines,
-        }),
-    )
-    .await?;
+    // ERP 통합계약(GoodsIssuePayload): 출고 라인마다 refType/refId/quantity를 최상위에 둔 이벤트 1건.
+    for mut data in event_lines {
+        data["outboundOrderId"] = serde_json::json!(order.id);
+        data["shipmentInstructionId"] = serde_json::json!(order.shipment_instruction_id);
+        data["shipmentInstructionNo"] = serde_json::json!(order.shipment_instruction_no);
+        data["companyCode"] = serde_json::json!(order.company_code);
+        data["warehouseCode"] = serde_json::json!(order.warehouse_code);
+        data["status"] = serde_json::json!(next_status);
+        insert_outbox_tx(
+            &mut tx,
+            "com.ax.wms.goods-issue.recorded.v1",
+            Some(order.shipment_instruction_no.clone()),
+            &data,
+        )
+        .await?;
+    }
 
     record_audit_tx(
         &mut tx,
@@ -573,5 +595,118 @@ pub async fn confirm_goods_issue(
         status: next_status.to_string(),
         issued_total,
         backorder_total,
+    })))
+}
+
+/// Pre-dispatch / Unknown-Outcome 대사용 LOT별 할당 상세 (MES P63/P68 대응).
+#[derive(Debug, Serialize, FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct ReconcileLotAllocation {
+    pub allocation_id: Uuid,
+    pub outbound_line_id: Uuid,
+    pub stock_balance_id: Uuid,
+    pub location_id: Uuid,
+    pub lot_no: String,
+    pub allocated_qty: Decimal,
+    pub issued_qty: Decimal,
+    pub current_hold_qty: Decimal,
+    pub status: String,
+}
+
+/// Pre-dispatch 대사용 출고 라인 요약.
+#[derive(Debug, Serialize, FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct ReconcileOrderLine {
+    pub id: Uuid,
+    pub source_line_id: Uuid,
+    pub sales_order_line_id: Uuid,
+    pub item_id: Uuid,
+    pub instructed_qty: Decimal,
+    pub allocated_qty: Decimal,
+    pub picked_qty: Decimal,
+    pub issued_qty: Decimal,
+    pub uom: String,
+    pub lot_policy: String,
+}
+
+/// ERP `shipmentInstructionId` 기반 Pre-dispatch / Unknown-Outcome 대사 응답.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShipmentReconciliationResponse {
+    pub order: OutboundOrderRow,
+    pub canonical_warehouse_id: Option<Uuid>,
+    pub lines: Vec<ReconcileOrderLine>,
+    pub lot_allocations: Vec<ReconcileLotAllocation>,
+}
+
+/// `GET /api/v1/outbound-orders/by-instruction/:shipment_instruction_id` (MES/ERP 대사용).
+pub async fn reconcile_by_shipment_instruction(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(shipment_instruction_id): Path<Uuid>,
+) -> Result<Json<ApiResponse<ShipmentReconciliationResponse>>, ProblemDetails> {
+    let company_filter: Option<String> = if state.verify_internal(&headers).is_ok() {
+        None
+    } else {
+        let ctx = state.authenticate(&headers, WmsRole::Viewer, false).await?;
+        Some(ctx.company_code)
+    };
+    let pool = state.require_pool()?;
+
+    let order: Option<OutboundOrderRow> = sqlx::query_as(
+        "SELECT id, shipment_instruction_id, shipment_instruction_no, company_code, \
+                warehouse_code, sales_order_id, requested_ship_at, status \
+         FROM wms.outbound_orders \
+         WHERE shipment_instruction_id = $1 AND ($2::text IS NULL OR company_code = $2)",
+    )
+    .bind(shipment_instruction_id)
+    .bind(company_filter)
+    .fetch_optional(pool)
+    .await
+    .map_err(|_| ProblemDetails::internal("failed to lookup outbound order by instruction"))?;
+
+    let order = order.ok_or_else(|| {
+        ProblemDetails::bad_request("outbound order not found for shipment_instruction_id")
+    })?;
+
+    let canonical_warehouse_id: Option<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM wms.warehouses WHERE company_code = $1 AND code = $2",
+    )
+    .bind(&order.company_code)
+    .bind(&order.warehouse_code)
+    .fetch_optional(pool)
+    .await
+    .map_err(|_| ProblemDetails::internal("failed to resolve canonical warehouse id"))?;
+
+    let lines: Vec<ReconcileOrderLine> = sqlx::query_as(
+        "SELECT id, source_line_id, sales_order_line_id, item_id, instructed_qty, \
+                allocated_qty, picked_qty, issued_qty, uom, lot_policy \
+         FROM wms.outbound_order_lines WHERE outbound_order_id = $1 ORDER BY id",
+    )
+    .bind(order.id)
+    .fetch_all(pool)
+    .await
+    .map_err(|_| ProblemDetails::internal("failed to load reconciliation lines"))?;
+
+    let lot_allocations: Vec<ReconcileLotAllocation> = sqlx::query_as(
+        "SELECT a.id AS allocation_id, a.outbound_line_id, a.stock_balance_id, \
+                b.location_id, b.lot_no, a.quantity AS allocated_qty, a.issued_qty, \
+                b.hold AS current_hold_qty, a.status \
+         FROM wms.stock_allocations a \
+         JOIN wms.outbound_order_lines l ON l.id = a.outbound_line_id \
+         JOIN wms.stock_balances b ON b.id = a.stock_balance_id \
+         WHERE l.outbound_order_id = $1 \
+         ORDER BY l.id, b.lot_no",
+    )
+    .bind(order.id)
+    .fetch_all(pool)
+    .await
+    .map_err(|_| ProblemDetails::internal("failed to load lot allocations"))?;
+
+    Ok(Json(ApiResponse::ok(ShipmentReconciliationResponse {
+        order,
+        canonical_warehouse_id,
+        lines,
+        lot_allocations,
     })))
 }

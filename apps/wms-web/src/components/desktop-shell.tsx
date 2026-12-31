@@ -1,6 +1,11 @@
 // AX-WMS 데스크톱 공통 셸 (STD-UI-00~09 준수, 실존 6탭 라우트, ax-common.js 연동, 12거점 전환 필터).
 "use client";
 
+import {
+  getCurrentSessionUser,
+  logoutWithKeycloak,
+  type WmsSessionUser,
+} from "@/lib/auth-pkce";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import Script from "next/script";
@@ -43,19 +48,33 @@ const TABS = [
 export function DesktopShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const [site, setSite] = useState("P01");
+  const [sessionUser, setSessionUser] = useState<WmsSessionUser | null>(null);
 
   useEffect(() => {
-    window.AX_USER = {
-      name: "WMS 운영자",
-      role: "wms:operator",
-      companyCode: "AX",
-      plantCode: site,
-    };
+    const user = getCurrentSessionUser();
+    setSessionUser(user);
+    if (user?.plantCode) {
+      setSite(user.plantCode);
+    }
+
+    window.AX_USER = user
+      ? {
+          name: user.name,
+          role: user.role,
+          companyCode: user.companyCode,
+          plantCode: user.plantCode,
+        }
+      : {
+          name: "미인증 (로그인 필요)",
+          role: "guest",
+          companyCode: "AX",
+          plantCode: site,
+        };
     window.AX_NOTIFICATIONS = [
       { id: "n1", title: "P02 배터리 구역 SoC 임계치 모니터링 정상", level: "info" },
     ];
     window.AX_LOGOUT = () => {
-      window.location.href = "/login";
+      logoutWithKeycloak();
     };
   }, [site]);
 
@@ -80,7 +99,16 @@ export function DesktopShell({ children }: { children: ReactNode }) {
             ))}
           </select>
         </div>
-        <div data-ax-tools="true" className="flex items-center gap-2" />
+        <div data-ax-tools="true" className="flex items-center gap-2">
+          {!sessionUser && (
+            <Link
+              href="/login"
+              className="text-xs px-2.5 py-1 rounded bg-[#1976d2] hover:bg-[#1565c0] font-semibold"
+            >
+              SSO 로그인
+            </Link>
+          )}
+        </div>
       </header>
 
       <nav
@@ -139,6 +167,16 @@ export function DesktopShell({ children }: { children: ReactNode }) {
             <li>
               <Link href="/sto" className="block px-2 py-1.5 rounded hover:bg-white/10">
                 12거점 사간이동(STO)
+              </Link>
+            </li>
+            <li>
+              <Link href="/control" className="block px-2 py-1.5 rounded hover:bg-white/10">
+                실사·조정·감사·DLQ
+              </Link>
+            </li>
+            <li>
+              <Link href="/master" className="block px-2 py-1.5 rounded hover:bg-white/10">
+                창고·SKU 기준정보
               </Link>
             </li>
             <li>

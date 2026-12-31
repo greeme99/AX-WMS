@@ -10,6 +10,10 @@ use uuid::Uuid;
 
 struct WorkerConfig {
     goods_issue_url: Option<String>,
+    warehouse_sync_url: Option<String>,
+    location_sync_url: Option<String>,
+    material_issue_url: Option<String>,
+    sto_dispatched_url: Option<String>,
     archive_url: Option<String>,
     internal_secret: String,
     max_attempts: i32,
@@ -18,139 +22,150 @@ struct WorkerConfig {
 }
 
 fn compute_backoff_ms(attempts: i32, base_ms: u64, cap_ms: u64) -> u64 {
-    let exp = (attempts - 1).max(0).min(20) as u32;
-    let backoff = base_ms.saturating_mul(2u64.saturating_pow(exp));
-    backoff.min(cap_ms)
+    let exp = (attempts - 1).clamp(0, 20) as u32;
+    base_ms.saturating_mul(2u64.pow(exp)).min(cap_ms)
 }
 
-#[derive(sqlx::FromRow)]
-struct OutboxRow {
+/// 전송 실패 기록: attempts 증가 + 지수 백오프로 다음 재시도 시각 예약.
+async fn schedule_retry(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    cfg: &WorkerConfig,
     id: Uuid,
-    #[sqlx(rename = "type")]
-    event_type: String,
-    payload: Value,
     attempts: i32,
+) {
+    let next_attempts = attempts.saturating_add(1);
+    let backoff_ms = compute_backoff_ms(next_attempts, cfg.backoff_base_ms, cfg.backoff_cap_ms);
+    if let Err(e) = sqlx::query(
+        "UPDATE wms.outbox SET attempts = $2, \
+         next_retry_at = NOW() + $3 * INTERVAL '1 millisecond' WHERE id = $1",
+    )
+    .bind(id)
+    .bind(next_attempts)
+    .bind(backoff_ms as f64)
+    .execute(&mut **tx)
+    .await
+    {
+        tracing::error!(%id, error = %e, "failed to schedule outbox retry");
+    }
+    if cfg.max_attempts > 0 && next_attempts >= cfg.max_attempts {
+        tracing::error!(%id, attempts = next_attempts, "outbox event reached max attempts, relay stopped");
+    }
 }
 
-async fn relay_business_outbox(pool: &PgPool, http: &reqwest::Client, cfg: &WorkerConfig) {
-    let Some(target_url) = cfg.goods_issue_url.as_deref().filter(|u| !u.is_empty()) else {
-        return;
-    };
-
+async fn relay_event_type(
+    pool: &PgPool,
+    http: &reqwest::Client,
+    cfg: &WorkerConfig,
+    event_type: &str,
+    target_url: &str,
+) {
     let Ok(mut tx) = pool.begin().await else {
         return;
     };
 
-    let rows: Vec<OutboxRow> = match sqlx::query_as(
+    let rows: Vec<(Uuid, String, Value, i32)> = match sqlx::query_as(
         "SELECT id, type, payload, attempts FROM wms.outbox \
-         WHERE published_at IS NULL \
-           AND type = 'com.ax.wms.goods-issue.recorded.v1' \
-           AND (next_retry_at IS NULL OR next_retry_at <= NOW()) \
+         WHERE published_at IS NULL AND type = $1 \
+         AND ($2 <= 0 OR attempts < $2) \
+         AND (next_retry_at IS NULL OR next_retry_at <= NOW()) \
          ORDER BY created_at ASC LIMIT 20 FOR UPDATE SKIP LOCKED",
     )
+    .bind(event_type)
+    .bind(cfg.max_attempts)
     .fetch_all(&mut *tx)
     .await
     {
         Ok(r) => r,
         Err(e) => {
-            tracing::warn!(error = %e, "failed to poll business outbox");
+            tracing::warn!(error = %e, %event_type, "failed to poll business outbox");
             return;
         }
     };
 
-    for OutboxRow { id, event_type, payload, attempts } in rows {
-        // ERP expects one DomainEventEnvelope<GoodsIssuePayload> per SI line,
-        // but WMS stores a single event with data.lines[]. Split here.
-        let lines = payload
-            .pointer("/data/lines")
-            .and_then(|v| v.as_array())
-            .cloned()
-            .unwrap_or_default();
-
-        if lines.is_empty() {
-            tracing::warn!(%id, "goods-issue event has no lines, skipping");
-            let _ = sqlx::query("UPDATE wms.outbox SET attempts = attempts + 1 WHERE id = $1")
-                .bind(id)
-                .execute(&mut *tx)
-                .await;
-            continue;
-        }
-
-        let source = payload.get("source").and_then(|v| v.as_str()).unwrap_or("urn:ax:wms");
-        let time = payload.get("time").cloned().unwrap_or(Value::Null);
-
-        let mut all_ok = true;
-        for (idx, line) in lines.iter().enumerate() {
-            // Deterministic id: same outbox event + same line index → same UUID on retry.
-            // ERP uses this as inbox_events PK to block duplicates.
-            let line_id = Uuid::new_v5(&id, idx.to_be_bytes().as_slice());
-            let per_line_envelope = serde_json::json!({
-                "id": line_id,
-                "type": &event_type,
-                "source": source,
-                "time": time,
-                "data": line,
-            });
-
-            let res = http
-                .post(target_url)
-                .header("x-internal-event-secret", &cfg.internal_secret)
-                .json(&per_line_envelope)
-                .send()
-                .await;
-
-            match res {
-                Ok(resp) if resp.status().is_success() => {}
-                Ok(resp) => {
-                    let status = resp.status();
-                    tracing::warn!(%id, %event_type, %status, "ERP relay returned non-2xx for line");
-                    all_ok = false;
-                    break;
-                }
-                Err(e) => {
-                    tracing::warn!(%id, %event_type, error = %e, "ERP relay request failed for line");
-                    all_ok = false;
-                    break;
-                }
-            }
-        }
-
-        if all_ok {
-            let _ = sqlx::query(
-                "UPDATE wms.outbox SET published_at = NOW(), attempts = attempts + 1 WHERE id = $1",
-            )
-            .bind(id)
-            .execute(&mut *tx)
+    for (id, ev_type, payload, attempts) in rows {
+        let res = http
+            .post(target_url)
+            .header("x-internal-event-secret", &cfg.internal_secret)
+            .json(&payload)
+            .send()
             .await;
-            tracing::info!(%id, %event_type, lines = lines.len(), "relayed goods-issue lines to ERP");
-        } else {
-            let next_attempts = attempts + 1;
-            if cfg.max_attempts > 0 && next_attempts >= cfg.max_attempts {
+
+        match res {
+            Ok(resp) if resp.status().is_success() => {
                 let _ = sqlx::query(
-                    "UPDATE wms.outbox SET attempts = $2, archived_at = NOW() WHERE id = $1",
+                    "UPDATE wms.outbox SET published_at = NOW(), attempts = attempts + 1 WHERE id = $1",
                 )
                 .bind(id)
-                .bind(next_attempts)
                 .execute(&mut *tx)
                 .await;
-                tracing::error!(%id, %event_type, attempts = next_attempts, "moved to DLQ after max attempts");
-            } else {
-                let backoff_ms = compute_backoff_ms(next_attempts, cfg.backoff_base_ms, cfg.backoff_cap_ms);
-                let _ = sqlx::query(
-                    "UPDATE wms.outbox SET attempts = $2, \
-                     next_retry_at = NOW() + ($3 || ' milliseconds')::interval WHERE id = $1",
-                )
-                .bind(id)
-                .bind(next_attempts)
-                .bind(backoff_ms.to_string())
-                .execute(&mut *tx)
-                .await;
-                tracing::warn!(%id, %event_type, attempts = next_attempts, backoff_ms, "relay failed, scheduled retry");
+                tracing::info!(%id, %ev_type, %target_url, "relayed outbox event");
+            }
+            Ok(resp) => {
+                let status = resp.status();
+                schedule_retry(&mut tx, cfg, id, attempts).await;
+                tracing::warn!(%id, %ev_type, %status, "outbox relay returned non-2xx");
+            }
+            Err(e) => {
+                schedule_retry(&mut tx, cfg, id, attempts).await;
+                tracing::warn!(%id, %ev_type, error = %e, "outbox relay request failed");
             }
         }
     }
 
     let _ = tx.commit().await;
+}
+
+async fn relay_business_outbox(pool: &PgPool, http: &reqwest::Client, cfg: &WorkerConfig) {
+    if let Some(url) = cfg.goods_issue_url.as_deref().filter(|u| !u.is_empty()) {
+        relay_event_type(
+            pool,
+            http,
+            cfg,
+            "com.ax.wms.goods-issue.recorded.v1",
+            url,
+        )
+        .await;
+    }
+    if let Some(url) = cfg.warehouse_sync_url.as_deref().filter(|u| !u.is_empty()) {
+        relay_event_type(
+            pool,
+            http,
+            cfg,
+            "com.ax.wms.warehouse.synced.v1",
+            url,
+        )
+        .await;
+    }
+    if let Some(url) = cfg.location_sync_url.as_deref().filter(|u| !u.is_empty()) {
+        relay_event_type(
+            pool,
+            http,
+            cfg,
+            "com.ax.wms.location.synced.v1",
+            url,
+        )
+        .await;
+    }
+    if let Some(url) = cfg.material_issue_url.as_deref().filter(|u| !u.is_empty()) {
+        relay_event_type(
+            pool,
+            http,
+            cfg,
+            "com.ax.wms.material-issue.recorded.v1",
+            url,
+        )
+        .await;
+    }
+    if let Some(url) = cfg.sto_dispatched_url.as_deref().filter(|u| !u.is_empty()) {
+        relay_event_type(
+            pool,
+            http,
+            cfg,
+            "com.ax.wms.sto.dispatched.v1",
+            url,
+        )
+        .await;
+    }
 }
 
 async fn relay_archive_outbox(pool: &PgPool, http: &reqwest::Client, cfg: &WorkerConfig) {
@@ -209,10 +224,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .and_then(|v| v.parse().ok())
         .unwrap_or(2000);
 
+    // 0 = 무제한 재시도
     let max_attempts: i32 = env::var("WMS_WORKER_MAX_ATTEMPTS")
         .ok()
         .and_then(|v| v.parse().ok())
-        .unwrap_or(0); // 0 = unlimited
+        .unwrap_or(0);
     let backoff_base_ms: u64 = env::var("WMS_WORKER_BACKOFF_BASE_MS")
         .ok()
         .and_then(|v| v.parse().ok())
@@ -224,6 +240,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let cfg = WorkerConfig {
         goods_issue_url: env::var("OUTBOX_HTTP_GOODS_ISSUE_URL").ok(),
+        warehouse_sync_url: env::var("OUTBOX_HTTP_WAREHOUSE_SYNC_URL").ok(),
+        location_sync_url: env::var("OUTBOX_HTTP_LOCATION_SYNC_URL").ok(),
+        material_issue_url: env::var("OUTBOX_HTTP_MATERIAL_ISSUE_URL").ok(),
+        sto_dispatched_url: env::var("OUTBOX_HTTP_STO_DISPATCHED_URL").ok(),
         archive_url: env::var("ARCHIVE_URL").ok(),
         internal_secret: env::var("INTERNAL_EVENT_SECRET")
             .unwrap_or_else(|_| "ax-internal-dev-secret".to_string()),
@@ -272,27 +292,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod tests {
     use super::compute_backoff_ms;
-    use uuid::Uuid;
 
     #[test]
-    fn test_compute_backoff_ms() {
+    fn backoff_doubles_and_caps() {
+        assert_eq!(compute_backoff_ms(0, 1000, 60_000), 1000);
         assert_eq!(compute_backoff_ms(1, 1000, 60_000), 1000);
         assert_eq!(compute_backoff_ms(2, 1000, 60_000), 2000);
         assert_eq!(compute_backoff_ms(3, 1000, 60_000), 4000);
-        assert_eq!(compute_backoff_ms(7, 1000, 60_000), 60_000); // capped
-        assert_eq!(compute_backoff_ms(0, 1000, 60_000), 1000); // floor
-    }
-
-    #[test]
-    fn test_deterministic_line_id() {
-        let id = Uuid::parse_str("110ecb35-0f66-4c74-8d7d-c35a2cd208be").unwrap();
-        let id0a = Uuid::new_v5(&id, 0usize.to_be_bytes().as_slice());
-        let id0b = Uuid::new_v5(&id, 0usize.to_be_bytes().as_slice());
-        let id1 = Uuid::new_v5(&id, 1usize.to_be_bytes().as_slice());
-        assert_eq!(id0a, id0b, "same input should produce same UUID");
-        assert_ne!(id0a, id1, "different index should produce different UUID");
-        assert_eq!(id0a.get_version_num(), 5, "should be v5");
-        println!("v5 idx=0: {}", id0a);
-        println!("v5 idx=1: {}", id1);
+        assert_eq!(compute_backoff_ms(7, 1000, 60_000), 60_000);
+        assert_eq!(compute_backoff_ms(i32::MAX, u64::MAX, 60_000), 60_000);
     }
 }

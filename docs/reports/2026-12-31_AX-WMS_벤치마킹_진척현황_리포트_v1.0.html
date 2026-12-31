@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AX-WMS 벤치마킹 대비 개발 진척 현황 리포트 v1.0</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --ok: #34d399;
+      --warn: #fbbf24;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Pretendard", "Noto Sans KR", -apple-system, BlinkMacSystemFont, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      padding: 2rem 1.5rem;
+    }
+    .container { max-width: 1120px; margin: 0 auto; }
+    header {
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 1.25rem;
+      margin-bottom: 2rem;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 1rem;
+    }
+    h1 { margin: 0; font-size: 1.75rem; }
+    .meta { font-size: 0.85rem; color: var(--muted); }
+    .badge {
+      display: inline-block;
+      padding: 0.2rem 0.6rem;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 700;
+      background: rgba(52, 211, 153, 0.15);
+      color: var(--ok);
+      border: 1px solid rgba(52, 211, 153, 0.35);
+    }
+    .badge-warn {
+      background: rgba(251, 191, 36, 0.15);
+      color: var(--warn);
+      border-color: rgba(251, 191, 36, 0.35);
+    }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 1rem;
+      margin-bottom: 2rem;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 0.75rem;
+      padding: 1.1rem 1.25rem;
+    }
+    .kpi-label { font-size: 0.8rem; color: var(--muted); }
+    .kpi-val { font-size: 1.65rem; font-weight: 800; margin-top: 0.25rem; color: var(--accent); }
+    h2 { font-size: 1.2rem; margin: 2rem 0 0.85rem; border-left: 4px solid var(--accent); padding-left: 0.65rem; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 0.75rem;
+      overflow: hidden;
+      font-size: 0.88rem;
+    }
+    th, td {
+      padding: 0.75rem 0.9rem;
+      border-bottom: 1px solid var(--border);
+      text-align: left;
+      vertical-align: top;
+    }
+    th { background: rgba(15, 23, 42, 0.75); color: var(--muted); font-weight: 600; font-size: 0.8rem; }
+    tr:last-child td { border-bottom: none; }
+    code {
+      background: rgba(15, 23, 42, 0.8);
+      padding: 0.12rem 0.35rem;
+      border-radius: 0.25rem;
+      font-size: 0.82rem;
+      color: #7dd3fc;
+    }
+    .progress-bar {
+      height: 8px;
+      background: #0f172a;
+      border-radius: 999px;
+      overflow: hidden;
+      margin-top: 0.4rem;
+    }
+    .progress-fill { height: 100%; background: var(--ok); }
+    footer {
+      margin-top: 2.5rem;
+      padding-top: 1rem;
+      border-top: 1px solid var(--border);
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <div class="meta">RPT-WMS-PROG-001 · AX-EP Enterprise Digital OS</div>
+        <h1>AX-WMS 벤치마킹 대비 개발 진척 현황 리포트 v1.0</h1>
+      </div>
+      <div class="meta">
+        기준일: 2026-12-31 · Git: <code>main @ 203a3b5</code> · OpenAPI: <code>1.12.0</code>
+      </div>
+    </header>
+
+    <div class="kpi-grid">
+      <div class="card">
+        <div class="kpi-label">Rust Cargo Workspace</div>
+        <div class="kpi-val">6 Crates</div>
+        <div class="meta">Release 빌드 · Clippy 경고 0건</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">OpenAPI 3.1 계약 경로</div>
+        <div class="kpi-val">61 Paths</div>
+        <div class="meta">Next.js standalone 11개 웹 라우트</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">PDA 100-Scan 부하</div>
+        <div class="kpi-val">19.79 ms</div>
+        <div class="meta">p95 목표(&lt; 100 ms) 충족</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">동시성 · E2E 검증</div>
+        <div class="kpi-val">100% PASS</div>
+        <div class="meta">50-task 음수재고 0 · 14단계 풀 E2E</div>
+      </div>
+    </div>
+
+    <h2>1. 4대 벤치마킹 시스템 대비 하이브리드 구현 현황</h2>
+    <table>
+      <thead>
+        <tr>
+          <th style="width:18%">벤치마킹 시스템</th>
+          <th style="width:24%">채택 포인트</th>
+          <th style="width:36%">AX-WMS 구현 내역</th>
+          <th style="width:12%">검증</th>
+          <th style="width:10%">진척</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Manhattan Active WM</strong><br><span class="meta">글로벌 · 멀티거점 · MSA</span></td>
+          <td>12개 거점 재고 가시성, 옴니채널 Wave Picking, 비동기 이벤트 격리</td>
+          <td>
+            • 12개 글로벌 거점 시드(<code>seed-12-sites.sql</code>, 공장 7+법인 5)<br>
+            • <code>pick_waves</code> / <code>pick_tasks</code> (B2B·조달·B2C)<br>
+            • <code>ax-wms-worker</code> Outbox 비동기 릴레이 + DLQ 재처리
+          </td>
+          <td><span class="badge">PASS</span></td>
+          <td><strong>100%</strong><div class="progress-bar"><div class="progress-fill" style="width:100%"></div></div></td>
+        </tr>
+        <tr>
+          <td><strong>Blue Yonder WMS</strong><br><span class="meta">글로벌 · LOT/S/N · 제조</span></td>
+          <td>의료 UDI/FEFO, 배터리 S/N·SoC 제한, 전장 릴, MES Custody Point</td>
+          <td>
+            • <code>item_wms_profiles</code> 이원화 SKU (<code>SERIAL_LOT</code>/<code>LOT_REEL</code>/<code>BOX_PLT</code>)<br>
+            • <code>stock_lots</code>·<code>stock_serials</code> + SoC 초과 422 차단<br>
+            • FEFO + <code>FOR UPDATE</code> + <code>version</code> 3중 동시성 방어<br>
+            • MES 자재출고/완제품입고 + Pre-dispatch 대사
+          </td>
+          <td><span class="badge">PASS</span></td>
+          <td><strong>100%</strong><div class="progress-bar"><div class="progress-fill" style="width:100%"></div></div></td>
+        </tr>
+        <tr>
+          <td><strong>G-WMS / Nexplant</strong><br><span class="meta">국산 · 대기업 · 수출입</span></td>
+          <td>삼성·LG 표준 납품 라벨(ZPL/PDF), 수출 패킹 리스트, 사간이동(STO)</td>
+          <td>
+            • <code>wms-label</code> 삼성·LG ZPL II / PDF 1.4 라벨<br>
+            • 수출 패킹 리스트 집계(CSV / PDF 1.4)<br>
+            • <code>stock_transfers</code> 공장↔해외법인 STO (<code>IN_TRANSIT</code>→<code>RECEIVED</code>)
+          </td>
+          <td><span class="badge">PASS</span></td>
+          <td><strong>100%</strong><div class="progress-bar"><div class="progress-fill" style="width:100%"></div></div></td>
+        </tr>
+        <tr>
+          <td><strong>아세테크 WMS</strong><br><span class="meta">국산 · PDA UX · 랙</span></td>
+          <td>작업자 동선 최적화 초경량 PDA, 직관적 창고 랙(Rack) 현황 시각화</td>
+          <td>
+            • <code>/pda</code> 데스크톱 셸 분리 초경량 5대 스캔 UI<br>
+            • <code>/api/v1/pda/moves</code> &amp; <code>/quick-count</code><br>
+            • <code>/api/v1/racks/map</code> + <code>/inventory</code> 랙 시각화
+          </td>
+          <td><span class="badge">PASS</span></td>
+          <td><strong>100%</strong><div class="progress-bar"><div class="progress-fill" style="width:100%"></div></div></td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h2>2. 버전 관리 및 단계별 진척 (`AX-WMS` Git)</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>단계 / 버전</th>
+          <th>커밋</th>
+          <th>일자</th>
+          <th>핵심 산출물</th>
+          <th>상태</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td>G0 · 기획·표준요청</td><td><code>ff9f9ba</code>, <code>684886f</code></td><td>2026-12-14</td><td><code>REQ-WMS-01/02</code>, 벤치마킹 구성요건, 개발계획서 v1.0</td><td><span class="badge">완료</span></td></tr>
+        <tr><td>P0 · 기반 스캐폴딩</td><td><code>dcd10b1</code></td><td>2026-12-14</td><td>Rust 6-Crate Workspace, SQLx 마이그레이션 2종, <code>wms-web</code></td><td><span class="badge">완료</span></td></tr>
+        <tr><td>P1 · G1~G3 코어 이식</td><td><code>4764fcb</code></td><td>2026-12-14</td><td>입고·출고 O2C(<code>FOR UPDATE</code>)·실사·Outbox 워커</td><td><span class="badge">완료</span></td></tr>
+        <tr><td>P2 · 하이브리드 확장</td><td><code>393a5a0</code></td><td>2026-12-14</td><td>SKU 프로파일, LOT/S/N·FEFO, Wave, 12거점 STO</td><td><span class="badge">완료</span></td></tr>
+        <tr><td>P3 · 라벨·랙·PDA UI</td><td><code>fe92a28</code></td><td>2026-12-14</td><td><code>wms-label</code>, 랙 맵 API, 6탭 + PDA Web UI</td><td><span class="badge">완료</span></td></tr>
+        <tr><td>P4 · 동시성·런북 마감</td><td><code>5272e47</code></td><td>2026-12-15</td><td>50-task 동시성 PG 테스트, 컷오버 런북, <code>REQ-WMS-03</code></td><td><span class="badge">완료</span></td></tr>
+        <tr><td>v1.3~v1.5 · 연계 확장</td><td><code>ef2e721</code>..<code>4fa7caf</code></td><td>12-15~12-30</td><td>MDM Snapshot Pull, QMS Hold/Release, MES Custody·대사 E2E</td><td><span class="badge">완료</span></td></tr>
+        <tr><td>v1.6~v1.12 · 완성·검증</td><td><code>380df56</code>..<code>203a3b5</code></td><td>2026-12-30</td><td>PKCE SSO, PDA p95, PDF 라벨, DLQ, <code>/control</code>·<code>/master</code>, <code>preflight</code></td><td><span class="badge">완료</span></td></tr>
+        <tr><td>플랫폼 컷오버</td><td>-</td><td>대기</td><td><code>start-wsl-all.sh</code> 전환, 실 Keycloak+ERP 관통, 기존 앱 은퇴</td><td><span class="badge badge-warn">IMP 승인 대기</span></td></tr>
+      </tbody>
+    </table>
+
+    <footer>
+      생성: AX-WMS 독립 저장소 (<code>docs/reports/2026-12-31_AX-WMS_벤치마킹_진척현황_리포트_v1.0.html</code>) · 검증 기준: <code>scripts/preflight-cutover.sh</code>, <code>http_e2e_full</code>, <code>mes_wms_e2e</code>, <code>pda_load_e2e</code>, <code>pg_integration</code>.
+    </footer>
+  </div>
+</body>
+</html>

@@ -149,6 +149,104 @@ pub fn render_packing_list(input: &PackingListInput) -> PackingListDocument {
     }
 }
 
+/// PDF 텍스트 리터럴 이스케이프.
+fn escape_pdf_text(value: &str) -> String {
+    value
+        .chars()
+        .map(|c| if c.is_ascii() && !c.is_control() { c } else { ' ' })
+        .collect::<String>()
+        .replace('\\', "\\\\")
+        .replace('(', "\\(")
+        .replace(')', "\\)")
+}
+
+/// 순수 Rust로 표준 PDF 1.4 문서(Helvetica 폰트, 다중 라인)를 생성한다.
+fn build_simple_pdf(title: &str, lines: &[String]) -> Vec<u8> {
+    let mut stream = String::from("BT\n/F1 14 Tf\n40 780 Td\n");
+    stream.push_str(&format!("({}) Tj\n/F1 10 Tf\n0 -24 Td\n", escape_pdf_text(title)));
+    for line in lines {
+        stream.push_str(&format!("({}) Tj\n0 -16 Td\n", escape_pdf_text(line)));
+    }
+    stream.push_str("ET\n");
+
+    let objects = [
+        "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n".to_string(),
+        "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n".to_string(),
+        "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>\nendobj\n".to_string(),
+        "4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n".to_string(),
+        format!(
+            "5 0 obj\n<< /Length {} >>\nstream\n{}endstream\nendobj\n",
+            stream.len(),
+            stream
+        ),
+    ];
+
+    let mut pdf = Vec::new();
+    pdf.extend_from_slice(b"%PDF-1.4\n");
+    let mut offsets = Vec::with_capacity(objects.len());
+    for obj in &objects {
+        offsets.push(pdf.len());
+        pdf.extend_from_slice(obj.as_bytes());
+    }
+    let xref_pos = pdf.len();
+    pdf.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).as_bytes());
+    for off in offsets {
+        pdf.extend_from_slice(format!("{off:010} 00000 n \n").as_bytes());
+    }
+    pdf.extend_from_slice(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n",
+            objects.len() + 1
+        )
+        .as_bytes(),
+    );
+    pdf
+}
+
+/// 대기업 표준 납품 라벨 PDF(1.4) 바이트를 생성한다.
+pub fn render_pdf_label(input: &ShippingLabelInput) -> Vec<u8> {
+    let header = match input.template {
+        LabelTemplate::SamsungStd => "SAMSUNG VENDOR STANDARD SHIPPING LABEL",
+        LabelTemplate::LgStd => "LG VENDOR STANDARD SHIPPING LABEL",
+        LabelTemplate::Internal => "AX-WMS INTERNAL SHIPPING LABEL",
+    };
+    let qr_payload = match &input.serial_no {
+        Some(sn) => format!("{}|{}|{}|{}", input.item_code, input.lot_no, sn, input.quantity),
+        None => format!("{}|{}|{}", input.item_code, input.lot_no, input.quantity),
+    };
+    let lines = vec![
+        format!("Warehouse: {}", input.warehouse_code),
+        format!("Item Code: {} ({})", input.item_code, input.item_name),
+        format!("LOT No:    {}", input.lot_no),
+        format!("Serial No: {}", input.serial_no.as_deref().unwrap_or("-")),
+        format!("Quantity:  {} {}", input.quantity, input.uom),
+        format!("QR/Barcode Payload: {}", qr_payload),
+    ];
+    build_simple_pdf(header, &lines)
+}
+
+/// 수출 패킹 리스트 PDF(1.4) 바이트를 생성한다.
+pub fn render_packing_list_pdf(input: &PackingListInput) -> Vec<u8> {
+    let doc = render_packing_list(input);
+    let mut lines = vec![
+        format!("Invoice No: {} | Incoterms: {}", input.invoice_no, input.incoterms),
+        format!("Shipper:    {}", input.shipper),
+        format!("Consignee:  {} ({})", input.consignee, input.destination_country),
+        format!(
+            "Totals:     {} cartons | Qty {} | Net {} kg | Gross {} kg",
+            doc.total_cartons, doc.total_quantity, doc.total_net_weight_kg, doc.total_gross_weight_kg
+        ),
+        "----------------------------------------------------------------".to_string(),
+    ];
+    for l in &input.lines {
+        lines.push(format!(
+            "{} | {} | LOT {} | {} {} | {}/{} kg",
+            l.carton_no, l.item_code, l.lot_no, l.quantity, l.uom, l.net_weight_kg, l.gross_weight_kg
+        ));
+    }
+    build_simple_pdf("AX-WMS EXPORT PACKING LIST", &lines)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -207,5 +305,41 @@ mod tests {
         assert_eq!(doc.total_net_weight_kg, Decimal::from(25));
         assert_eq!(doc.total_gross_weight_kg, Decimal::from(30));
         assert!(doc.csv.contains("\"Sensor, A\""));
+    }
+
+    #[test]
+    fn renders_valid_pdf_label_and_packing_list() {
+        let pdf = render_pdf_label(&ShippingLabelInput {
+            template: LabelTemplate::LgStd,
+            item_code: "MED-01".into(),
+            item_name: "Diagnostic Probe".into(),
+            lot_no: "LOT-M9".into(),
+            serial_no: Some("SN-99".into()),
+            quantity: Decimal::from(10),
+            uom: "EA".into(),
+            warehouse_code: "WH-US-HUB".into(),
+        });
+        assert!(pdf.starts_with(b"%PDF-1.4\n"));
+        assert!(pdf.ends_with(b"%%EOF\n"));
+
+        let pl_pdf = render_packing_list_pdf(&PackingListInput {
+            invoice_no: "INV-PDF-1".into(),
+            shipper: "AX KR".into(),
+            consignee: "AX EU".into(),
+            destination_country: "DE".into(),
+            incoterms: "DDP".into(),
+            lines: vec![PackingListLine {
+                carton_no: "C1".into(),
+                item_code: "FLT-01".into(),
+                item_name: "Filter".into(),
+                lot_no: "L1".into(),
+                quantity: Decimal::from(5),
+                uom: "BOX".into(),
+                net_weight_kg: Decimal::from(8),
+                gross_weight_kg: Decimal::from(9),
+            }],
+        });
+        assert!(pl_pdf.starts_with(b"%PDF-1.4\n"));
+        assert!(pl_pdf.ends_with(b"%%EOF\n"));
     }
 }

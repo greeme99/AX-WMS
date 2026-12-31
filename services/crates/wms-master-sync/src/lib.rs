@@ -381,6 +381,97 @@ pub async fn pull_mdm_snapshot(
     })
 }
 
+/// MDM 거래처 Projection 페이로드 (`com.ax.mdm.partner.{created,updated}.v1`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MdmPartnerUpsert {
+    #[serde(alias = "id")]
+    pub mdm_partner_id: Uuid,
+    pub company_code: String,
+    pub partner_code: String,
+    pub partner_name: String,
+    #[serde(default = "default_partner_type")]
+    pub partner_type: String,
+    #[serde(alias = "version", default = "default_version")]
+    pub source_version: i64,
+}
+
+fn default_partner_type() -> String {
+    "SUPPLIER".into()
+}
+
+/// MDM 거래처 생성/갱신 이벤트를 멱등 + 단조 버전 가드로 `wms.partner_projections`에 반영한다.
+pub async fn apply_mdm_partner_upsert(
+    pool: &PgPool,
+    event_id: Uuid,
+    event_type: &str,
+    event_source: &str,
+    payload: &MdmPartnerUpsert,
+) -> Result<SyncDecision, ProblemDetails> {
+    let payload_hash = hash_payload(payload)?;
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| ProblemDetails::internal("failed to start transaction"))?;
+
+    let inserted = sqlx::query(
+        "INSERT INTO wms.processed_events (event_id, event_type, event_source, business_key, payload_hash) \
+         VALUES ($1, $2, $3, $4, $5) ON CONFLICT (event_id) DO NOTHING",
+    )
+    .bind(event_id)
+    .bind(event_type)
+    .bind(event_source)
+    .bind(&payload.partner_code)
+    .bind(&payload_hash)
+    .execute(&mut *tx)
+    .await
+    .map_err(|_| ProblemDetails::internal("failed to record processed event"))?;
+
+    if inserted.rows_affected() == 0 {
+        tx.commit().await.ok();
+        return Ok(SyncDecision::NoopDuplicateEvent);
+    }
+
+    let current_ver: Option<i64> = sqlx::query_scalar(
+        "SELECT source_version FROM wms.partner_projections WHERE mdm_partner_id = $1 FOR UPDATE",
+    )
+    .bind(payload.mdm_partner_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|_| ProblemDetails::internal("failed to query partner projection"))?;
+
+    if evaluate_monotonic_version(current_ver, payload.source_version)
+        == SyncDecision::NoopStaleVersion
+    {
+        tx.commit().await.ok();
+        return Ok(SyncDecision::NoopStaleVersion);
+    }
+
+    sqlx::query(
+        "INSERT INTO wms.partner_projections \
+         (mdm_partner_id, company_code, partner_code, partner_name, partner_type, source_version) \
+         VALUES ($1, $2, $3, $4, $5, $6) \
+         ON CONFLICT (mdm_partner_id) DO UPDATE SET \
+         partner_code = EXCLUDED.partner_code, partner_name = EXCLUDED.partner_name, \
+         partner_type = EXCLUDED.partner_type, source_version = EXCLUDED.source_version, \
+         updated_at = NOW()",
+    )
+    .bind(payload.mdm_partner_id)
+    .bind(&payload.company_code)
+    .bind(&payload.partner_code)
+    .bind(&payload.partner_name)
+    .bind(&payload.partner_type)
+    .bind(payload.source_version)
+    .execute(&mut *tx)
+    .await
+    .map_err(|_| ProblemDetails::internal("failed to upsert partner projection"))?;
+
+    tx.commit()
+        .await
+        .map_err(|_| ProblemDetails::internal("failed to commit partner upsert"))?;
+    Ok(SyncDecision::Applied)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

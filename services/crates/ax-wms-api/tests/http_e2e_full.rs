@@ -123,6 +123,13 @@ impl IsolatedDb {
         pool.execute(include_str!("../migrations/202612140002_wms_hybrid_extensions.sql"))
             .await
             .unwrap();
+        for sql in [
+            include_str!("../migrations/202612300001_wms_timestamp_alignment.sql"),
+            include_str!("../migrations/202612300002_outbox_retry_backoff.sql"),
+            include_str!("../migrations/202612300003_stock_balances_updated_at_default.sql"),
+        ] {
+            pool.execute(sql).await.expect("follow-up migration failed");
+        }
 
         Self {
             admin_url,
@@ -583,7 +590,7 @@ async fn http_e2e_full_wms_lifecycle() {
         .fetch_one(&db.pool)
         .await
         .unwrap();
-    assert_eq!(outbox_cnt, 4); // GR + GI + STO + ADJUSTMENT
+    assert_eq!(outbox_cnt, 8); // 2 WH_SYNC + 2 LOC_SYNC + GR + GI + STO + ADJUSTMENT
 
     // [8] QMS 품질 Hold (2 EA 격리 + 중복 멱등) → Release (2 EA 복원)
     let hold_ev_id = Uuid::new_v4();
@@ -670,6 +677,373 @@ async fn http_e2e_full_wms_lifecycle() {
         .unwrap();
     assert_eq!(stock_dst["data"][0]["hold"], "0");
     assert_eq!(stock_dst["data"][0]["available"], "3.000");
+
+    // [9] 직접 재고조정(approver) · 원장 조회 · Outbox 관측 · EHS 규제 소비 · PDF 라벨
+    let adj: Value = http
+        .post(format!("{base}/api/v1/adjustments"))
+        .bearer_auth(&t_approver)
+        .json(&json!({
+            "warehouseId": wh_dst_id,
+            "locationId": loc_dst_id,
+            "itemId": item_id,
+            "lotNo": "LOT-1",
+            "uom": "EA",
+            "delta": "2",
+            "reason": "Found extra units"
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(adj["data"]["qtyAfter"], "5.000");
+
+    let ledger: Value = http
+        .get(format!("{base}/api/v1/inventory/ledger?warehouseId={wh_dst_id}"))
+        .bearer_auth(&t_viewer)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(!ledger["data"].as_array().unwrap().is_empty());
+
+    let ob_health: Value = http
+        .get(format!("{base}/api/v1/health/outbox"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(ob_health["data"]["dlq"], 0);
+    assert!(ob_health["data"]["pending"].as_i64().unwrap() >= 7);
+
+    let ehs_res: Value = http
+        .post(format!("{base}/api/v1/internal/events/ehs-chemical-regulated"))
+        .header("x-internal-event-secret", "e2e-secret")
+        .json(&json!({
+            "specversion": "1.0",
+            "id": Uuid::new_v4(),
+            "source": "urn:ax:ehs",
+            "type": "com.ax.ehs.chemical.regulated.v1",
+            "time": Utc::now(),
+            "data": {
+                "companyCode": "AX",
+                "itemId": item_id,
+                "casNo": "12190-79-3",
+                "ghsCodes": ["GHS02", "GHS07"],
+                "hazmatFlag": true,
+                "maxSocPct": "50.00",
+                "regulations": {"rohs": true, "reach": true}
+            }
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(ehs_res["data"], "APPLIED");
+
+    let pdf_resp = http
+        .post(format!("{base}/api/v1/labels/pdf"))
+        .bearer_auth(&t_operator)
+        .json(&json!({
+            "template": "LG_STD",
+            "itemCode": "BAT-21700",
+            "itemName": "Cell",
+            "lotNo": "LOT-1",
+            "quantity": "5",
+            "uom": "EA",
+            "warehouseCode": "WH-US-HUB"
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(pdf_resp.status(), 200);
+    let pdf_bytes = pdf_resp.bytes().await.unwrap();
+    assert!(pdf_bytes.starts_with(b"%PDF-1.4\n"));
+
+    // [10] MDM 거래처 Projection(단조 버전 가드) · 품목/실사/감사로그 조회 · 패킹 리스트 PDF
+    let partner_id = Uuid::new_v4();
+    let p_v2: Value = http
+        .post(format!("{base}/api/v1/internal/events/mdm-partner-upserted"))
+        .header("x-internal-event-secret", "e2e-secret")
+        .json(&json!({
+            "specversion": "1.0",
+            "id": Uuid::new_v4(),
+            "source": "urn:ax:mdm",
+            "type": "com.ax.mdm.partner.updated.v1",
+            "time": Utc::now(),
+            "data": {
+                "mdmPartnerId": partner_id,
+                "companyCode": "AX",
+                "partnerCode": "SUP-BAT-01",
+                "partnerName": "Samsung SDI Cell",
+                "partnerType": "SUPPLIER",
+                "sourceVersion": 2
+            }
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(p_v2["data"], "APPLIED");
+
+    let p_v1: Value = http
+        .post(format!("{base}/api/v1/internal/events/mdm-partner-upserted"))
+        .header("x-internal-event-secret", "e2e-secret")
+        .json(&json!({
+            "specversion": "1.0",
+            "id": Uuid::new_v4(),
+            "source": "urn:ax:mdm",
+            "type": "com.ax.mdm.partner.updated.v1",
+            "time": Utc::now(),
+            "data": {
+                "mdmPartnerId": partner_id,
+                "companyCode": "AX",
+                "partnerCode": "SUP-BAT-01",
+                "partnerName": "Old Name",
+                "partnerType": "SUPPLIER",
+                "sourceVersion": 1
+            }
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(p_v1["data"], "NOOP_STALE_VERSION");
+
+    assert_eq!(
+        http.get(format!("{base}/api/v1/items"))
+            .bearer_auth(&t_viewer)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        200
+    );
+    let ccs: Value = http
+        .get(format!("{base}/api/v1/cycle-counts"))
+        .bearer_auth(&t_viewer)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(!ccs["data"].as_array().unwrap().is_empty());
+
+    let audits: Value = http
+        .get(format!("{base}/api/v1/audit-logs"))
+        .bearer_auth(&t_viewer)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(!audits["data"].as_array().unwrap().is_empty());
+
+    let pl_pdf_resp = http
+        .post(format!("{base}/api/v1/labels/packing-list/pdf"))
+        .bearer_auth(&t_operator)
+        .json(&json!({
+            "invoiceNo": "INV-E2E-01",
+            "shipper": "AX KR",
+            "consignee": "AX US",
+            "destinationCountry": "US",
+            "incoterms": "CIF",
+            "lines": [{
+                "cartonNo": "C1",
+                "itemCode": "BAT-21700",
+                "itemName": "Cell",
+                "lotNo": "LOT-1",
+                "quantity": "5",
+                "uom": "EA",
+                "netWeightKg": "1.0",
+                "grossWeightKg": "1.2"
+            }]
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(pl_pdf_resp.status(), 200);
+    assert!(pl_pdf_resp.bytes().await.unwrap().starts_with(b"%PDF-1.4\n"));
+
+    // [11] 입고 목록 · 거래처 목록 · Wave 생성 및 작업 목록 조회 검증
+    let gr_list: Value = http
+        .get(format!("{base}/api/v1/goods-receipts"))
+        .bearer_auth(&t_viewer)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(!gr_list["data"].as_array().unwrap().is_empty());
+
+    let partners: Value = http
+        .get(format!("{base}/api/v1/partners"))
+        .bearer_auth(&t_viewer)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(partners["data"][0]["partnerCode"], "SUP-BAT-01");
+
+    let wave_res: Value = http
+        .post(format!("{base}/api/v1/waves"))
+        .bearer_auth(&t_operator)
+        .json(&json!({
+            "warehouseId": wh_src_id,
+            "waveNo": "WAVE-E2E-01",
+            "channelType": "B2B_ENTERPRISE",
+            "priority": 1,
+            "tasks": [{
+                "outboundLineId": line_id,
+                "locationId": loc_src_id,
+                "targetQty": "2"
+            }]
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let wave_id = wave_res["data"]["id"].as_str().unwrap();
+
+    let tasks: Value = http
+        .get(format!("{base}/api/v1/waves/{wave_id}/tasks"))
+        .bearer_auth(&t_viewer)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(tasks["data"].as_array().unwrap().len(), 1);
+
+    // [12] 입고/출고 단건 상세(라인 포함) · Outbox DLQ 조회(403/200) 및 재처리
+    let gr_detail: Value = http
+        .get(format!("{base}/api/v1/goods-receipts/{gr_id}"))
+        .bearer_auth(&t_viewer)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(gr_detail["data"]["lines"].as_array().unwrap().len(), 1);
+
+    let ord_detail: Value = http
+        .get(format!("{base}/api/v1/outbound-orders/{order_id}"))
+        .bearer_auth(&t_viewer)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(ord_detail["data"]["lines"].as_array().unwrap().len(), 1);
+
+    assert_eq!(
+        http.get(format!("{base}/api/v1/outbox/dlq"))
+            .bearer_auth(&t_operator)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        403
+    );
+
+    let dlq_id = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO wms.outbox (id, type, source, time, payload, attempts) \
+         VALUES ($1, 'com.ax.wms.test.dlq.v1', 'urn:ax:wms', NOW(), '{}'::jsonb, 10)",
+    )
+    .bind(dlq_id)
+    .execute(&db.pool)
+    .await
+    .unwrap();
+
+    let dlq_list: Value = http
+        .get(format!("{base}/api/v1/outbox/dlq"))
+        .bearer_auth(&t_admin)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(dlq_list["data"].as_array().unwrap().len(), 1);
+
+    let retry_res: Value = http
+        .post(format!("{base}/api/v1/outbox/{dlq_id}/retry"))
+        .bearer_auth(&t_admin)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(retry_res["data"]["status"], "QUEUED");
+
+    // [13] 로케이션 SSOT 스냅샷 · 로케이션 목록 · 재고 스냅샷(PP/MRP) 조회
+    let loc_snap: Value = http
+        .get(format!("{base}/api/v1/internal/locations/snapshot"))
+        .header("x-internal-event-secret", "e2e-secret")
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(loc_snap["data"].as_array().unwrap().len(), 2);
+
+    let locs: Value = http
+        .get(format!("{base}/api/v1/locations?warehouseId={wh_src_id}"))
+        .bearer_auth(&t_viewer)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(locs["data"].as_array().unwrap().len(), 1);
+
+    let stock_snap: Value = http
+        .get(format!("{base}/api/v1/stock/snapshot"))
+        .bearer_auth(&t_viewer)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(!stock_snap["data"]["items"].as_array().unwrap().is_empty());
+
+    // [14] 창고별 재고 총괄 요약 조회
+    let inv_summary: Value = http
+        .get(format!("{base}/api/v1/inventory/summary"))
+        .bearer_auth(&t_viewer)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(inv_summary["data"].as_array().unwrap().len(), 2);
 
     db.cleanup().await;
 }

@@ -228,3 +228,29 @@ pub async fn pda_scan_pick_task(
 
     Ok(Json(ApiResponse::ok(updated)))
 }
+
+/// 특정 Wave의 피킹 작업 목록 조회 (`GET /api/v1/waves/:wave_id/tasks`).
+pub async fn list_wave_tasks(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(wave_id): Path<Uuid>,
+) -> Result<Json<ApiResponse<Vec<PickTaskRow>>>, ProblemDetails> {
+    let ctx = state.authenticate(&headers, WmsRole::Viewer, false).await?;
+    let pool = state.require_pool()?;
+
+    let rows: Vec<PickTaskRow> = sqlx::query_as(
+        "SELECT t.id, t.wave_id, t.warehouse_id, t.outbound_line_id, t.location_id, \
+                t.assigned_to, t.target_qty, t.picked_qty, t.scan_verified_at, t.status \
+         FROM wms.pick_tasks t \
+         JOIN wms.pick_waves w ON w.id = t.wave_id \
+         WHERE t.wave_id = $1 AND w.company_code = $2 \
+         ORDER BY t.id",
+    )
+    .bind(wave_id)
+    .bind(&ctx.company_code)
+    .fetch_all(pool)
+    .await
+    .map_err(|_| ProblemDetails::internal("failed to list wave tasks"))?;
+
+    Ok(Json(ApiResponse::ok(rows)))
+}
