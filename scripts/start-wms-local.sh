@@ -10,8 +10,8 @@ set -a
 [ -f "${ROOT}/../AX-Platform/platform/.env.dev" ] && source "${ROOT}/../AX-Platform/platform/.env.dev"
 set +a
 
-PG_USER="${POSTGRES_USER:-greeme}"
-PG_PASS="${POSTGRES_PASSWORD:-moon4606}"
+PG_USER="${POSTGRES_USER:?POSTGRES_USER is required}"
+PG_PASS="${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}"
 PG_DB="${POSTGRES_DB:-axedp}"
 export DATABASE_URL="${DATABASE_URL:-postgresql://${PG_USER}:${PG_PASS}@127.0.0.1:15432/${PG_DB}?options=-csearch_path%3Dwms}"
 export INTERNAL_EVENT_SECRET="${INTERNAL_EVENT_SECRET:-ax-internal-dev-secret}"
