@@ -109,7 +109,7 @@ export function DesktopShell({ children }: { children: ReactNode }) {
             ))}
           </select>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="ax-guide-group">
           <GuideMenu />
         <div data-ax-tools="true" className="flex items-center gap-2">
           {!sessionUser && (

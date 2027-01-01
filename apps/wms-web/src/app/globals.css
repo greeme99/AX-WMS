@@ -20,3 +20,8 @@ body {
   background: var(--wms-bg);
   color: var(--wms-text);
 }
+
+/* STD-UI-10: 헤더 순서를 AX-ERP 와 같게 한다 (AX-EP → 사용자 가이드 → 알림 → 사용자). */
+.ax-guide-group { display: flex; align-items: center; gap: 10px; }
+.ax-guide-group [data-ax-tools], .ax-guide-group .ax-cluster { display: contents; }
+.ax-guide-group .ax-ep-link { order: -1; }

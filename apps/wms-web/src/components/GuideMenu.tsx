@@ -8,9 +8,12 @@ export function GuideMenu() {
     window.open("/guide#playbook", "ax-wms-guide")?.focus();
   };
   return (
-    <button type="button" aria-label="사용자 가이드" title="새 창에서 열기" onClick={open}
-      className="rounded border border-slate-600 bg-[#1b2a57] px-2.5 py-1 text-xs font-bold text-white hover:bg-white/10">
-      사용자 가이드
+    <button type="button" aria-label="사용자 가이드" title="사용자 가이드 (E2E 시나리오 · Playbook · 사용설명서)" onClick={open}
+      className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded bg-white/10 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-white/20">
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5">
+        <path d="M12 7v14" /><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z" />
+      </svg>
+      <span className="hidden xl:inline">사용자 가이드</span>
     </button>
   );
 }
