@@ -1,0 +1,68 @@
+/* 사용자 가이드 전체 화면 배치와 가독성 기준(STD-UI-10). */
+.g-page { --g-card: #fff; --g-soft: #f1f5f9; --g-line: #e2e8f0; --g-sub: #64748b; min-height: 100vh; background: #f5f6f8; color: #0f172a; }
+html.ax-dark .g-page { --g-card: #1a1d27; --g-soft: #22263a; --g-line: #2e3352; --g-sub: #9aa3b8; background: #0f1117; color: #e2e6f0; }
+.g-page .ep-header { height: 60px; display: flex; align-items: center; justify-content: space-between; padding: 0 16px; background: #111b3d; color: #fff; }
+.g-page .ep-brand { color: #fff; text-decoration: none; font-size: 1.05rem; }
+.g-page .ep-badge { font-size: 0.75rem; font-weight: 700; padding: 3px 8px; border-radius: 5px; background: #1976d2; margin-left: 6px; }
+.g-page .g-tools { display: flex; align-items: center; gap: 8px; }
+.g-page .g-tabs { display: flex; align-items: center; gap: 4px; min-height: 52px; padding: 0 16px; background: #1b2a57; }
+.g-page .g-tabs > a { display: inline-flex; color: #e2e8f0; text-decoration: none; font-size: 0.9rem; font-weight: 700; padding: 7px 14px; border-radius: 8px; }
+.g-page .g-tabs > a[aria-current="page"] { background: #1976d2; color: #fff; }
+.g-page .g-tabs > a.g-return { margin-left: auto; border: 1px solid #3b4f87; }
+.g-page .g-tabs > a:hover:not([aria-current="page"]) { background: #233770; }
+.g-page .g-layout { display: grid; grid-template-columns: 290px minmax(0, 1fr); align-items: start; }
+.g-page .g-side { position: sticky; top: 0; height: 100vh; overflow-y: auto; overflow-x: hidden; box-sizing: border-box; padding: 14px 10px; background: var(--g-card); border-right: 1px solid var(--g-line); font-size: 0.95rem; line-height: 1.65; word-break: keep-all; }
+.g-page .g-back { display: inline-block; margin: 0 8px 12px; color: var(--g-sub); text-decoration: none; font-size: 0.86rem; }
+.g-page .g-side h2 { margin: 0 8px 8px; font-size: 0.92rem; font-weight: 700; }
+.g-page .g-item { display: block; width: 100%; text-align: left; border: 0; background: transparent; color: inherit; padding: 9px 10px; border-radius: 8px; cursor: pointer; font: inherit; }
+.g-page .g-item:hover { background: var(--g-soft); }
+.g-page .g-item[aria-current="true"] { background: var(--g-soft); color: #1d4ed8; font-weight: 700; }
+.g-page .g-item small { display: block; color: var(--g-sub); font-weight: 400; font-size: 0.84rem; margin-top: 2px; }
+.g-page .g-code { display: flex; justify-content: space-between; gap: 8px; font-size: 0.86rem; color: var(--g-sub); }
+.g-page .g-chapters { margin: 4px 0 10px 8px; padding-left: 8px; border-left: 2px solid var(--g-line); }
+.g-page .g-chips { display: flex; gap: 4px; flex-wrap: wrap; }
+.g-page .g-side .g-chips { padding: 0 10px 6px; }
+.g-page .g-chip { border: 1px solid var(--g-line); background: var(--g-card); color: var(--g-sub); border-radius: 5px; padding: 3px 9px; font-size: 0.84rem; cursor: pointer; }
+.g-page .g-main { padding: 28px 32px 80px; min-width: 0; font-size: 1rem; line-height: 1.75; word-break: keep-all; }
+.g-page .g-main h1 { font-size: 2rem; font-weight: 700; line-height: 1.35; margin: 0 0 18px; }
+.g-page .g-main h2 { font-size: 1.45rem; font-weight: 700; line-height: 1.45; margin: 10px 0 12px; }
+.g-page .g-main h3 { font-size: 1.18rem; font-weight: 700; line-height: 1.55; margin: 8px 0 12px; }
+.g-page .g-main h4 { font-size: 1.02rem; font-weight: 700; line-height: 1.5; margin: 22px 0 8px; }
+.g-page .g-main p { margin: 0 0 12px; }
+.g-page .g-main ol { list-style: decimal; margin: 6px 0 14px; padding-left: 24px; }
+.g-page .g-main ul { list-style: disc; margin: 6px 0 14px; padding-left: 24px; }
+.g-page .g-main ul.g-check { list-style: none; padding-left: 0; }
+.g-page .g-main li { margin: 8px 0; }
+.g-page .g-main dt { font-weight: 700; margin-top: 8px; }
+.g-page .g-main dd { margin: 2px 0 8px 14px; color: var(--g-sub); }
+.g-page .g-main code { font: 600 0.92rem system-ui, sans-serif; color: var(--g-sub); }
+.g-page .g-main a { color: #1d4ed8; text-decoration: underline; }
+.g-page .g-main summary { padding: 6px 0; cursor: pointer; }
+.g-page .g-main section { margin-bottom: 28px; scroll-margin-top: 12px; }
+.g-page .g-card { background: var(--g-card); border: 1px solid var(--g-line); border-radius: 12px; padding: 24px 28px; margin-bottom: 20px; scroll-margin-top: 12px; }
+.g-page .g-lead, .g-page .g-muted, .g-page .g-note { color: var(--g-sub); }
+.g-page .g-muted { font-size: 0.9rem; }
+.g-page .g-note { display: block; margin-left: 22px; font-size: 0.9rem; }
+.g-page .g-error { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; border-radius: 8px; padding: 8px 12px; }
+.g-page .btn { display: inline-block; border: 1px solid var(--g-line); background: var(--g-card); color: inherit; border-radius: 8px; padding: 6px 12px; font-size: 0.9rem; font-weight: 600; line-height: 1.5; cursor: pointer; }
+.g-page .btn-primary { background: #1565c0; border-color: #1565c0; color: #fff; }
+.g-page .btn:disabled { opacity: 0.45; cursor: default; }
+.g-page .g-progress { background: var(--g-soft); border: 1px solid var(--g-line); border-radius: 10px; padding: 18px 20px; margin-top: 6px; }
+.g-page .g-progress-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.g-page .g-progress table { width: 100%; border-collapse: collapse; margin: 8px 0 12px; }
+.g-page .g-progress th, .g-page .g-progress td { text-align: left; padding: 11px 6px; border-bottom: 1px solid var(--g-line); font-weight: 400; }
+.g-page .g-progress th { color: var(--g-sub); font-size: 0.88rem; }
+.g-page .g-links { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.g-page .g-flow { display: flex; align-items: stretch; gap: 10px; flex-wrap: wrap; margin: 10px 0 14px; }
+.g-page .g-flow > span { align-self: center; color: var(--g-sub); }
+.g-page .g-node { width: 300px; text-align: left; border: 1px solid var(--g-line); border-radius: 10px; background: var(--g-card); color: inherit; padding: 14px 16px; line-height: 1.65; cursor: pointer; font: inherit; }
+.g-page .g-node:hover { border-color: #1976d2; }
+.g-page .g-bar { display: inline-block; width: 140px; height: 7px; background: var(--g-line); border-radius: 99px; overflow: hidden; vertical-align: middle; margin-right: 6px; }
+.g-page .g-bar span { display: block; height: 100%; background: #0f766e; }
+.g-page .g-check input { margin-right: 4px; }
+.g-page .g-state { float: right; font-weight: 400; font-size: 0.95rem; color: var(--g-sub); }
+.g-page .g-status { padding: 1px 8px; border-radius: 99px; }
+.g-page .g-ok { background: #d1fae5; color: #065f46; }
+.g-page .g-fix { background: #dbeafe; color: #1e40af; }
+.g-page .g-no { background: #fef3c7; color: #92400e; }
+@media (max-width: 900px) { .g-page .g-layout { grid-template-columns: 1fr; } .g-page .g-side { position: static; height: auto; } .g-page .g-main { padding: 16px; } }
