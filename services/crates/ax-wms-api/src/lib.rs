@@ -104,6 +104,10 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/health/live", get(health_ready))
         .route("/api/v1/health/ready", get(health_ready))
         .route("/api/v1/health/outbox", get(health_outbox))
+        .route(
+            "/api/v1/me/playbook-progress",
+            get(handlers::playbook::get).patch(handlers::playbook::patch),
+        )
         .route("/api/v1/pda/ping", get(pda_ping))
         .route("/api/v1/pda/moves", post(handlers::pda::pda_location_move))
         .route("/api/v1/pda/quick-count", post(handlers::pda::pda_quick_count))

@@ -2,6 +2,7 @@
 "use client";
 
 import { DesktopShell } from "@/components/desktop-shell";
+import { MasterPick } from "@/components/master-pick";
 import { wmsFetch } from "@/lib/wms-api";
 import { useEffect, useState, type FormEvent } from "react";
 
@@ -29,6 +30,13 @@ export default function MasterPage() {
   const [packQtyBox, setPackQtyBox] = useState("24");
   const [convertQty, setConvertQty] = useState("3");
   const [msg, setMsg] = useState<string | null>(null);
+  const [itemNames, setItemNames] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    wmsFetch<{ itemId: string; itemCode: string; itemName: string }[]>("/api/v1/items")
+      .then((res) => setItemNames(Object.fromEntries(res.data.map((i) => [i.itemId, `${i.itemCode} ${i.itemName}`]))))
+      .catch(() => {});
+  }, []);
 
   function loadProfiles() {
     wmsFetch<ItemProfileRow[]>("/api/v1/item-profiles")
@@ -80,7 +88,7 @@ export default function MasterPage() {
     e.preventDefault();
     setMsg(null);
     if (!itemId.trim()) {
-      setMsg("품목 UUID를 입력하세요.");
+      setMsg("품목을 선택하세요.");
       return;
     }
     try {
@@ -160,12 +168,7 @@ export default function MasterPage() {
             className="p-4 rounded-lg border border-[var(--wms-border)] bg-[var(--wms-card)] space-y-2.5 text-sm"
           >
             <h2 className="font-semibold">로케이션 SSOT 등록 (위험물 SoC 제한)</h2>
-            <input
-              value={locWhId}
-              onChange={(e) => setLocWhId(e.target.value)}
-              placeholder="창고 UUID"
-              className="w-full px-3 py-1.5 rounded border border-[var(--wms-border)] bg-transparent text-xs"
-            />
+            <MasterPick key={msg} kind="warehouse" value={locWhId} onChange={setLocWhId} />
             <div className="grid grid-cols-2 gap-2 text-xs">
               <input
                 value={locCode}
@@ -201,12 +204,7 @@ export default function MasterPage() {
         >
           <h2 className="font-semibold">이원화 SKU 프로파일 및 Box→EA 환산</h2>
           <div className="grid grid-cols-1 md:grid-cols-4 gap-2 text-xs">
-            <input
-              value={itemId}
-              onChange={(e) => setItemId(e.target.value)}
-              placeholder="품목 UUID"
-              className="px-3 py-1.5 rounded border border-[var(--wms-border)] bg-transparent"
-            />
+            <MasterPick kind="item" value={itemId} onChange={setItemId} />
             <select
               value={trackingMode}
               onChange={(e) => setTrackingMode(e.target.value)}
@@ -262,7 +260,7 @@ export default function MasterPage() {
             <ul className="divide-y divide-[var(--wms-border)]">
               {profiles.map((p) => (
                 <li key={p.itemId} className="py-1.5 flex justify-between">
-                  <span className="font-mono">{p.itemId}</span>
+                  <span className="font-mono">{itemNames[p.itemId] ?? p.itemId}</span>
                   <span>
                     {p.trackingMode} · {p.allocationRule} {p.packQtyBox ? `· BOX=${p.packQtyBox}` : ""}
                   </span>

@@ -1,6 +1,7 @@
 // AX-WMS 데스크톱 공통 셸 (STD-UI-00~09 준수, 실존 6탭 라우트, ax-common.js 연동, 12거점 전환 필터).
 "use client";
 
+import { GuideMenu } from "@/components/GuideMenu";
 import {
   getCurrentSessionUser,
   logoutWithKeycloak,
@@ -50,6 +51,14 @@ export function DesktopShell({ children }: { children: ReactNode }) {
   const [site, setSite] = useState("P01");
   const [sessionUser, setSessionUser] = useState<WmsSessionUser | null>(null);
 
+  const [apiError, setApiError] = useState("");
+  useEffect(() => {
+    const onError = (ev: Event) => setApiError((ev as CustomEvent<string>).detail);
+    window.addEventListener("wms-api-error", onError);
+    return () => window.removeEventListener("wms-api-error", onError);
+  }, []);
+  useEffect(() => setApiError(""), [pathname]);
+
   useEffect(() => {
     const user = getCurrentSessionUser();
     setSessionUser(user);
@@ -76,7 +85,8 @@ export function DesktopShell({ children }: { children: ReactNode }) {
     window.AX_LOGOUT = () => {
       logoutWithKeycloak();
     };
-  }, [site]);
+    // pathname: 로그인 후 새로고침 없이 이동해도 인증 상태를 다시 읽는다.
+  }, [site, pathname]);
 
   return (
     <div className="min-h-screen flex flex-col">
@@ -99,6 +109,8 @@ export function DesktopShell({ children }: { children: ReactNode }) {
             ))}
           </select>
         </div>
+        <div className="flex items-center gap-2">
+          <GuideMenu />
         <div data-ax-tools="true" className="flex items-center gap-2">
           {!sessionUser && (
             <Link
@@ -108,6 +120,7 @@ export function DesktopShell({ children }: { children: ReactNode }) {
               SSO 로그인
             </Link>
           )}
+        </div>
         </div>
       </header>
 
@@ -187,7 +200,15 @@ export function DesktopShell({ children }: { children: ReactNode }) {
           </ul>
         </aside>
 
-        <main className="flex-1 p-6">{children}</main>
+        <main className="flex-1 p-6">
+          {apiError ? (
+            <div role="alert" className="mb-3 flex items-center justify-between gap-3 rounded border border-red-300 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">
+              <span>요청을 처리하지 못했습니다 — {apiError}</span>
+              <button type="button" onClick={() => setApiError("")} className="underline">닫기</button>
+            </div>
+          ) : null}
+          {children}
+        </main>
       </div>
     </div>
   );

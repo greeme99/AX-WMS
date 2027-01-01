@@ -55,6 +55,30 @@ export default function OutboundWaveLabelPage() {
     }
   }
 
+  // 할당 수량에서 아직 피킹하지 않은 만큼을 라인별로 피킹 처리한다.
+  async function handlePick(orderId: string) {
+    setError(null);
+    setActionMsg(null);
+    try {
+      const res = await wmsFetch<{ lines: { id: string; allocatedQty: string; pickedQty: string }[] }>(
+        `/api/v1/outbound-orders/${orderId}`,
+      );
+      const lines = res.data.lines
+        .map((l) => ({ outboundLineId: l.id, quantity: Number(l.allocatedQty) - Number(l.pickedQty) }))
+        .filter((l) => l.quantity > 0)
+        .map((l) => ({ ...l, quantity: String(l.quantity) }));
+      if (lines.length === 0) {
+        setError("피킹할 할당 수량이 없습니다.");
+        return;
+      }
+      await wmsFetch(`/api/v1/outbound-orders/${orderId}/picks`, { method: "POST", body: JSON.stringify({ lines }) });
+      setActionMsg("피킹 완료");
+      loadOrders();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "피킹 실패");
+    }
+  }
+
   function buildPayload() {
     return {
       template,
@@ -125,14 +149,24 @@ export default function OutboundWaveLabelPage() {
                     <button
                       type="button"
                       onClick={() => handleOrderAction(o.id, "allocate")}
-                      className="text-xs px-2 py-1 rounded bg-[#1976d2] text-white"
+                      disabled={o.status === "ISSUED" || o.status === "CANCELLED"}
+                      className="text-xs px-2 py-1 rounded bg-[#1976d2] text-white disabled:opacity-40"
                     >
                       할당
                     </button>
                     <button
                       type="button"
+                      onClick={() => handlePick(o.id)}
+                      disabled={!o.status.includes("ALLOCATED")}
+                      className="text-xs px-2 py-1 rounded bg-amber-600 text-white disabled:opacity-40"
+                    >
+                      피킹 완료
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => handleOrderAction(o.id, "goods-issues")}
-                      className="text-xs px-2 py-1 rounded bg-emerald-600 text-white"
+                      disabled={o.status !== "PICKED"}
+                      className="text-xs px-2 py-1 rounded bg-emerald-600 text-white disabled:opacity-40"
                     >
                       출고확정
                     </button>

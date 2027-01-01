@@ -1,6 +1,7 @@
 // 산업용 PDA 초경량 5대 스캔 워크플로우 전체 실 API 연동 (입고·적치·피킹·이동·실사).
 "use client";
 
+import { MasterPick } from "@/components/master-pick";
 import { wmsFetch } from "@/lib/wms-api";
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
@@ -28,7 +29,7 @@ export default function PdaHomePage() {
   useEffect(() => {
     wmsFetch<{ serverTimeUtc: string }>("/api/v1/pda/ping")
       .then((res) => setApiState(`API ONLINE (${res.data.serverTimeUtc.slice(11, 19)} UTC)`))
-      .catch(() => setApiState("OFFLINE (로컬 스캔 버퍼 모드)"));
+      .catch(() => setApiState("OFFLINE (스캔은 저장되지 않음)"));
   }, []);
 
   async function handleScan(e: FormEvent) {
@@ -85,7 +86,8 @@ export default function PdaHomePage() {
         });
         setLastScan(`[COUNT OK] ${res.data.countNo} (${qty})`);
       } else {
-        setLastScan(`[LOCAL BUFFER · ${mode.toUpperCase()}] ${scanned}`);
+        setLastScan(`[저장 안 됨] ${scanned} — 위의 필수 항목을 모두 선택한 뒤 다시 스캔하세요.`);
+        return;
       }
     } catch (err) {
       setLastScan(`[API ERR] ${err instanceof Error ? err.message : "전송 실패"}`);
@@ -126,32 +128,12 @@ export default function PdaHomePage() {
           />
         ) : (
           <>
-            <input
-              value={warehouseId}
-              onChange={(e) => setWarehouseId(e.target.value)}
-              placeholder="창고 UUID"
-              className="px-2.5 py-2 rounded bg-slate-900 border border-slate-700 text-white"
-            />
-            <input
-              value={itemId}
-              onChange={(e) => setItemId(e.target.value)}
-              placeholder="품목 UUID"
-              className="px-2.5 py-2 rounded bg-slate-900 border border-slate-700 text-white"
-            />
+            <MasterPick kind="warehouse" value={warehouseId} onChange={setWarehouseId} className="w-full rounded border border-slate-700 bg-slate-900 p-2 text-slate-100" />
+            <MasterPick kind="item" value={itemId} onChange={setItemId} className="w-full rounded border border-slate-700 bg-slate-900 p-2 text-slate-100" />
             {(mode === "putaway" || mode === "move") && (
-              <input
-                value={fromLocId}
-                onChange={(e) => setFromLocId(e.target.value)}
-                placeholder="출발 로케이션 UUID"
-                className="px-2.5 py-2 rounded bg-slate-900 border border-slate-700 text-white"
-              />
+              <MasterPick kind="location" warehouseId={warehouseId} label="출발 로케이션" value={fromLocId} onChange={setFromLocId} className="w-full rounded border border-slate-700 bg-slate-900 p-2 text-slate-100" />
             )}
-            <input
-              value={toLocId}
-              onChange={(e) => setToLocId(e.target.value)}
-              placeholder={mode === "count" ? "실사 로케이션 UUID" : "도착 로케이션 UUID"}
-              className="px-2.5 py-2 rounded bg-slate-900 border border-slate-700 text-white"
-            />
+            <MasterPick kind="location" warehouseId={warehouseId} label="도착 로케이션" value={toLocId} onChange={setToLocId} className="w-full rounded border border-slate-700 bg-slate-900 p-2 text-slate-100" />
           </>
         )}
         <input
