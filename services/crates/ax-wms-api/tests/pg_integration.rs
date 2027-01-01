@@ -18,9 +18,8 @@ struct IsolatedTestDb {
 
 impl IsolatedTestDb {
     async fn create() -> Self {
-        let admin_url = env::var("WMS_TEST_ADMIN_DATABASE_URL").unwrap_or_else(|_| {
-            "postgresql://greeme:moon4606@127.0.0.1:15432/postgres".to_string()
-        });
+        let admin_url = env::var("WMS_TEST_ADMIN_DATABASE_URL")
+            .expect("WMS_TEST_ADMIN_DATABASE_URL is required");
         let db_name = format!("ax_wms_test_{}", Uuid::new_v4().simple());
 
         let admin_pool = PgPoolOptions::new()
@@ -55,6 +54,13 @@ impl IsolatedTestDb {
         pool.execute(hybrid_sql)
             .await
             .expect("hybrid extension migration failed");
+        for sql in [
+            include_str!("../migrations/202612300001_wms_timestamp_alignment.sql"),
+            include_str!("../migrations/202612300002_outbox_retry_backoff.sql"),
+            include_str!("../migrations/202612300003_stock_balances_updated_at_default.sql"),
+        ] {
+            pool.execute(sql).await.expect("follow-up migration failed");
+        }
 
         Self {
             admin_url,

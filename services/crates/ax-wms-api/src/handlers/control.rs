@@ -564,7 +564,7 @@ pub async fn retry_outbox_event(
         .map_err(|_| ProblemDetails::internal("failed to start transaction"))?;
 
     let updated = sqlx::query(
-        "UPDATE wms.outbox SET attempts = 0 WHERE id = $1 AND published_at IS NULL",
+        "UPDATE wms.outbox SET attempts = 0, next_retry_at = NULL WHERE id = $1 AND published_at IS NULL",
     )
     .bind(id)
     .execute(&mut *tx)

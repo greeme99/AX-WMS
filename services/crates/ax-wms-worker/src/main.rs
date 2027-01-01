@@ -16,12 +16,46 @@ struct WorkerConfig {
     sto_dispatched_url: Option<String>,
     archive_url: Option<String>,
     internal_secret: String,
+    max_attempts: i32,
+    backoff_base_ms: u64,
+    backoff_cap_ms: u64,
+}
+
+fn compute_backoff_ms(attempts: i32, base_ms: u64, cap_ms: u64) -> u64 {
+    let exp = (attempts - 1).clamp(0, 20) as u32;
+    base_ms.saturating_mul(2u64.pow(exp)).min(cap_ms)
+}
+
+/// 전송 실패 기록: attempts 증가 + 지수 백오프로 다음 재시도 시각 예약.
+async fn schedule_retry(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    cfg: &WorkerConfig,
+    id: Uuid,
+    attempts: i32,
+) {
+    let next_attempts = attempts.saturating_add(1);
+    let backoff_ms = compute_backoff_ms(next_attempts, cfg.backoff_base_ms, cfg.backoff_cap_ms);
+    if let Err(e) = sqlx::query(
+        "UPDATE wms.outbox SET attempts = $2, \
+         next_retry_at = NOW() + $3 * INTERVAL '1 millisecond' WHERE id = $1",
+    )
+    .bind(id)
+    .bind(next_attempts)
+    .bind(backoff_ms as f64)
+    .execute(&mut **tx)
+    .await
+    {
+        tracing::error!(%id, error = %e, "failed to schedule outbox retry");
+    }
+    if cfg.max_attempts > 0 && next_attempts >= cfg.max_attempts {
+        tracing::error!(%id, attempts = next_attempts, "outbox event reached max attempts, relay stopped");
+    }
 }
 
 async fn relay_event_type(
     pool: &PgPool,
     http: &reqwest::Client,
-    internal_secret: &str,
+    cfg: &WorkerConfig,
     event_type: &str,
     target_url: &str,
 ) {
@@ -29,12 +63,15 @@ async fn relay_event_type(
         return;
     };
 
-    let rows: Vec<(Uuid, String, Value)> = match sqlx::query_as(
-        "SELECT id, type, payload FROM wms.outbox \
-         WHERE published_at IS NULL AND type = $1 AND attempts < 10 \
+    let rows: Vec<(Uuid, String, Value, i32)> = match sqlx::query_as(
+        "SELECT id, type, payload, attempts FROM wms.outbox \
+         WHERE published_at IS NULL AND type = $1 \
+         AND ($2 <= 0 OR attempts < $2) \
+         AND (next_retry_at IS NULL OR next_retry_at <= NOW()) \
          ORDER BY created_at ASC LIMIT 20 FOR UPDATE SKIP LOCKED",
     )
     .bind(event_type)
+    .bind(cfg.max_attempts)
     .fetch_all(&mut *tx)
     .await
     {
@@ -45,10 +82,10 @@ async fn relay_event_type(
         }
     };
 
-    for (id, ev_type, payload) in rows {
+    for (id, ev_type, payload, attempts) in rows {
         let res = http
             .post(target_url)
-            .header("x-internal-event-secret", internal_secret)
+            .header("x-internal-event-secret", &cfg.internal_secret)
             .json(&payload)
             .send()
             .await;
@@ -65,17 +102,11 @@ async fn relay_event_type(
             }
             Ok(resp) => {
                 let status = resp.status();
-                let _ = sqlx::query("UPDATE wms.outbox SET attempts = attempts + 1 WHERE id = $1")
-                    .bind(id)
-                    .execute(&mut *tx)
-                    .await;
+                schedule_retry(&mut tx, cfg, id, attempts).await;
                 tracing::warn!(%id, %ev_type, %status, "outbox relay returned non-2xx");
             }
             Err(e) => {
-                let _ = sqlx::query("UPDATE wms.outbox SET attempts = attempts + 1 WHERE id = $1")
-                    .bind(id)
-                    .execute(&mut *tx)
-                    .await;
+                schedule_retry(&mut tx, cfg, id, attempts).await;
                 tracing::warn!(%id, %ev_type, error = %e, "outbox relay request failed");
             }
         }
@@ -89,7 +120,7 @@ async fn relay_business_outbox(pool: &PgPool, http: &reqwest::Client, cfg: &Work
         relay_event_type(
             pool,
             http,
-            &cfg.internal_secret,
+            cfg,
             "com.ax.wms.goods-issue.recorded.v1",
             url,
         )
@@ -99,7 +130,7 @@ async fn relay_business_outbox(pool: &PgPool, http: &reqwest::Client, cfg: &Work
         relay_event_type(
             pool,
             http,
-            &cfg.internal_secret,
+            cfg,
             "com.ax.wms.warehouse.synced.v1",
             url,
         )
@@ -109,7 +140,7 @@ async fn relay_business_outbox(pool: &PgPool, http: &reqwest::Client, cfg: &Work
         relay_event_type(
             pool,
             http,
-            &cfg.internal_secret,
+            cfg,
             "com.ax.wms.location.synced.v1",
             url,
         )
@@ -119,7 +150,7 @@ async fn relay_business_outbox(pool: &PgPool, http: &reqwest::Client, cfg: &Work
         relay_event_type(
             pool,
             http,
-            &cfg.internal_secret,
+            cfg,
             "com.ax.wms.material-issue.recorded.v1",
             url,
         )
@@ -129,7 +160,7 @@ async fn relay_business_outbox(pool: &PgPool, http: &reqwest::Client, cfg: &Work
         relay_event_type(
             pool,
             http,
-            &cfg.internal_secret,
+            cfg,
             "com.ax.wms.sto.dispatched.v1",
             url,
         )
@@ -193,6 +224,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .and_then(|v| v.parse().ok())
         .unwrap_or(2000);
 
+    // 0 = 무제한 재시도
+    let max_attempts: i32 = env::var("WMS_WORKER_MAX_ATTEMPTS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
+    let backoff_base_ms: u64 = env::var("WMS_WORKER_BACKOFF_BASE_MS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(1000);
+    let backoff_cap_ms: u64 = env::var("WMS_WORKER_BACKOFF_CAP_MS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(60_000);
+
     let cfg = WorkerConfig {
         goods_issue_url: env::var("OUTBOX_HTTP_GOODS_ISSUE_URL").ok(),
         warehouse_sync_url: env::var("OUTBOX_HTTP_WAREHOUSE_SYNC_URL").ok(),
@@ -202,6 +247,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         archive_url: env::var("ARCHIVE_URL").ok(),
         internal_secret: env::var("INTERNAL_EVENT_SECRET")
             .unwrap_or_else(|_| "ax-internal-dev-secret".to_string()),
+        max_attempts,
+        backoff_base_ms,
+        backoff_cap_ms,
     };
 
     let http = reqwest::Client::builder()
@@ -239,4 +287,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::compute_backoff_ms;
+
+    #[test]
+    fn backoff_doubles_and_caps() {
+        assert_eq!(compute_backoff_ms(0, 1000, 60_000), 1000);
+        assert_eq!(compute_backoff_ms(1, 1000, 60_000), 1000);
+        assert_eq!(compute_backoff_ms(2, 1000, 60_000), 2000);
+        assert_eq!(compute_backoff_ms(3, 1000, 60_000), 4000);
+        assert_eq!(compute_backoff_ms(7, 1000, 60_000), 60_000);
+        assert_eq!(compute_backoff_ms(i32::MAX, u64::MAX, 60_000), 60_000);
+    }
 }

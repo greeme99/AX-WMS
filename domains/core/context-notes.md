@@ -265,7 +265,7 @@ ERP 쪽(Claude)은 완료 — shipment-instruction.issued 발행 + Outbox HTTP �
 
 개발 완료 시까지 전 시스템·플랫폼 계정을 다음으로 통일한다.
 
-- user id `greeme`, password `moon4606`.
+- user id `greeme`, password `<POSTGRES_PASSWORD>`.
 - 값은 `AX-Platform/platform/.env.dev` 한 곳에서만 관리한다. 스크립트·compose는 이 파일을 읽거나 환경변수 기본값으로 참조하며, 소스에 직접 적지 않는다.
 - 워크스페이스 루트에 `.gitignore`를 신설해 `.env*`를 저장소에서 제외했다. 자격증명을 커밋하지 않는다.
 - 플랫폼 dev compose(`infra/dev/docker-compose.yml`)의 `POSTGRES_USER`·`POSTGRES_PASSWORD` 기본값을 위 값으로 교체했다.
@@ -273,7 +273,7 @@ ERP 쪽(Claude)은 완료 — shipment-instruction.issued 발행 + Outbox HTTP �
 **WMS 조치 요청.** `ax-postgres-wms`(호스트 55432)와 WMS 서비스 접속 정보도 동일 계정으로 맞춘다. 기존 볼륨을 유지할 경우 컨테이너 내부에서 다음을 실행하면 된다.
 
 ```
-ALTER ROLE greeme WITH LOGIN SUPERUSER PASSWORD 'moon4606';
+ALTER ROLE greeme WITH LOGIN SUPERUSER PASSWORD '<POSTGRES_PASSWORD>';
 ```
 
 역할이 없으면 `CREATE ROLE`로 생성한다. 호스트에서 TCP 접속 시 비밀번호 인증이 필요하므로 이 단계를 건너뛰면 Prisma가 P1010으로 거부된다. ERP 런타임에서 실제로 발생한 오류다.
