@@ -2,6 +2,7 @@
 "use client";
 
 import { DesktopShell } from "@/components/desktop-shell";
+import { MasterPick } from "@/components/master-pick";
 import { wmsFetch } from "@/lib/wms-api";
 import { useEffect, useState, type FormEvent } from "react";
 
@@ -130,24 +131,9 @@ export default function InboundPage() {
               placeholder="입고번호 (예: GR-2026-101)"
               className="px-3 py-2 rounded border border-[var(--wms-border)] bg-transparent"
             />
-            <input
-              value={warehouseId}
-              onChange={(e) => setWarehouseId(e.target.value)}
-              placeholder="창고 UUID"
-              className="px-3 py-2 rounded border border-[var(--wms-border)] bg-transparent"
-            />
-            <input
-              value={locationId}
-              onChange={(e) => setLocationId(e.target.value)}
-              placeholder="로케이션 UUID"
-              className="px-3 py-2 rounded border border-[var(--wms-border)] bg-transparent"
-            />
-            <input
-              value={itemId}
-              onChange={(e) => setItemId(e.target.value)}
-              placeholder="품목 UUID"
-              className="px-3 py-2 rounded border border-[var(--wms-border)] bg-transparent"
-            />
+            <MasterPick kind="warehouse" value={warehouseId} onChange={setWarehouseId} />
+            <MasterPick kind="location" warehouseId={warehouseId} value={locationId} onChange={setLocationId} />
+            <MasterPick kind="item" value={itemId} onChange={setItemId} />
             <input
               value={lotNo}
               onChange={(e) => setLotNo(e.target.value)}

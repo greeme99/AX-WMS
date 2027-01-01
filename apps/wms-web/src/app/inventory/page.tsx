@@ -2,6 +2,7 @@
 "use client";
 
 import { DesktopShell } from "@/components/desktop-shell";
+import { MasterPick } from "@/components/master-pick";
 import { wmsFetch } from "@/lib/wms-api";
 import { useEffect, useState, type FormEvent } from "react";
 
@@ -100,10 +101,8 @@ export default function InventoryRackPage() {
   useEffect(() => {
     wmsFetch<RackCell[]>("/api/v1/racks/map")
       .then((res) => {
-        if (res.data.length > 0) {
-          setCells(res.data);
-          setSourceNote(`실시간 연동 완료 (${res.data.length}개 로케이션)`);
-        }
+        setCells(res.data);
+        setSourceNote(`실시간 연동 완료 (${res.data.length}개 로케이션)`);
       })
       .catch(() => {
         setSourceNote("인증 전 또는 오프라인 — 프리뷰 랙 맵 표시");
@@ -248,24 +247,9 @@ export default function InventoryRackPage() {
             >
               <h2 className="font-semibold text-sm">개별 시리얼(S/N) 등록 (배터리 SoC 검증)</h2>
               <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
-                <input
-                  value={traceWhId}
-                  onChange={(e) => setTraceWhId(e.target.value)}
-                  placeholder="창고 UUID"
-                  className="px-2.5 py-1.5 rounded border border-[var(--wms-border)] bg-transparent"
-                />
-                <input
-                  value={traceLocId}
-                  onChange={(e) => setTraceLocId(e.target.value)}
-                  placeholder="로케이션 UUID"
-                  className="px-2.5 py-1.5 rounded border border-[var(--wms-border)] bg-transparent"
-                />
-                <input
-                  value={traceItemId}
-                  onChange={(e) => setTraceItemId(e.target.value)}
-                  placeholder="품목 UUID"
-                  className="px-2.5 py-1.5 rounded border border-[var(--wms-border)] bg-transparent"
-                />
+                <MasterPick kind="warehouse" value={traceWhId} onChange={setTraceWhId} />
+                <MasterPick kind="location" warehouseId={traceWhId} value={traceLocId} onChange={setTraceLocId} />
+                <MasterPick kind="item" value={traceItemId} onChange={setTraceItemId} />
                 <input
                   value={traceLotNo}
                   onChange={(e) => setTraceLotNo(e.target.value)}

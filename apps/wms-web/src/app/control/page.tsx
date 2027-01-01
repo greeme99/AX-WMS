@@ -2,6 +2,7 @@
 "use client";
 
 import { DesktopShell } from "@/components/desktop-shell";
+import { MasterPick } from "@/components/master-pick";
 import { wmsFetch } from "@/lib/wms-api";
 import { useEffect, useState, type FormEvent } from "react";
 
@@ -33,6 +34,7 @@ export default function ControlPage() {
   const [warehouseId, setWarehouseId] = useState("");
   const [locationId, setLocationId] = useState("");
   const [itemId, setItemId] = useState("");
+  const [lotNo, setLotNo] = useState("");
   const [delta, setDelta] = useState("1");
   const [reason, setReason] = useState("현장 실사 차이 보정");
   const [msg, setMsg] = useState<string | null>(null);
@@ -74,7 +76,7 @@ export default function ControlPage() {
           warehouseId,
           locationId,
           itemId,
-          lotNo: "",
+          lotNo: lotNo.trim(),
           uom: "EA",
           delta,
           reason,
@@ -139,23 +141,15 @@ export default function ControlPage() {
             className="p-4 rounded-lg border border-[var(--wms-border)] bg-[var(--wms-card)] space-y-2 text-sm"
           >
             <h2 className="font-semibold">직접 재고조정 (wms:approver)</h2>
+            <MasterPick kind="warehouse" value={warehouseId} onChange={setWarehouseId} />
+            <MasterPick kind="location" warehouseId={warehouseId} value={locationId} onChange={setLocationId} />
+            <MasterPick kind="item" value={itemId} onChange={setItemId} />
             <input
-              value={warehouseId}
-              onChange={(e) => setWarehouseId(e.target.value)}
-              placeholder="창고 UUID"
-              className="w-full px-3 py-1.5 rounded border border-[var(--wms-border)] bg-transparent text-xs"
-            />
-            <input
-              value={locationId}
-              onChange={(e) => setLocationId(e.target.value)}
-              placeholder="로케이션 UUID"
-              className="w-full px-3 py-1.5 rounded border border-[var(--wms-border)] bg-transparent text-xs"
-            />
-            <input
-              value={itemId}
-              onChange={(e) => setItemId(e.target.value)}
-              placeholder="품목 UUID"
-              className="w-full px-3 py-1.5 rounded border border-[var(--wms-border)] bg-transparent text-xs"
+              value={lotNo}
+              onChange={(e) => setLotNo(e.target.value)}
+              placeholder="LOT 번호 (LOT 재고면 필수)"
+              aria-label="LOT 번호"
+              className="px-3 py-1.5 rounded border border-[var(--wms-border)] bg-transparent text-xs"
             />
             <div className="grid grid-cols-2 gap-2">
               <input

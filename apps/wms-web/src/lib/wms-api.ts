@@ -30,7 +30,17 @@ export async function wmsFetch<T>(
   const res = await fetch(`${API_BASE}${path}`, { ...init, headers });
   if (!res.ok) {
     const text = await res.text().catch(() => res.statusText);
-    throw new Error(`HTTP ${res.status}: ${text}`);
+    let reason = text;
+    try {
+      reason = (JSON.parse(text) as { detail?: string }).detail ?? text;
+    } catch {
+      /* JSON 이 아니면 본문 그대로 */
+    }
+    const message = `HTTP ${res.status}: ${reason}`;
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("wms-api-error", { detail: message }));
+    }
+    throw new Error(message);
   }
   return (await res.json()) as ApiEnvelope<T>;
 }
