@@ -21,7 +21,7 @@ Wave 1은 전사 단일 임계경로다. WMS는 G3까지 완료돼 있고 ERP도
 | Global Prefix | `api/v1` (`setGlobalPrefix`) |
 | 인증 | `AUTH_MODE=dual` 시 무토큰 통과. WMS와 동일 정책 |
 | DB | 공통 `ax-postgres`(5432) `axedp` DB, `erp` 스키마. WMS는 동일 DB의 `wms` 스키마 |
-| 계정 | `.env.dev` 기준 `greeme` / `moon4606` |
+| 계정 | `.env.dev` 기준 `greeme` / `<POSTGRES_PASSWORD>` |
 | Outbox Relay | 2초 주기, `EVENT_RELAY_MAP` JSON으로 HTTP 전달 |
 
 ### 기동 방법
@@ -35,7 +35,7 @@ DB 기동·계정 통일·DDL 적용·Prisma 생성까지 멱등 수행하고 �
 
 ```
 cd AX-Platform/platform/apps/erp
-DATABASE_URL="postgresql://greeme:moon4606@localhost:5432/axedp?schema=erp" \
+DATABASE_URL="postgresql://greeme:${POSTGRES_PASSWORD}@localhost:5432/axedp?schema=erp" \
 AUTH_MODE=dual PORT=4020 \
 EVENT_RELAY_MAP='{"com.ax.erp.shipment-instruction.issued.v1":"http://localhost:4030/api/v1/internal/events/erp-shipment-instruction-issued"}' \
 npm run start:dev

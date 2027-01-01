@@ -70,9 +70,8 @@ print(json.dumps({"pem": pem.decode(), "jwks": jwk}))
 #[tokio::test]
 #[ignore = "requires local PostgreSQL at 127.0.0.1:15432 (run with --ignored)"]
 async fn pda_scan_moves_and_quick_count_p95_under_100ms() {
-    let admin_url = env::var("WMS_TEST_ADMIN_DATABASE_URL").unwrap_or_else(|_| {
-        "postgresql://greeme:moon4606@127.0.0.1:15432/postgres".to_string()
-    });
+    let admin_url = env::var("WMS_TEST_ADMIN_DATABASE_URL")
+        .expect("WMS_TEST_ADMIN_DATABASE_URL is required");
     let db_name = format!("ax_wms_pda_{}", Uuid::new_v4().simple());
     let admin = PgPoolOptions::new().max_connections(2).connect(&admin_url).await.unwrap();
     admin.execute(format!("CREATE DATABASE {db_name}").as_str()).await.unwrap();

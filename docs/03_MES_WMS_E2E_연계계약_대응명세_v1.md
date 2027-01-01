@@ -29,6 +29,6 @@
 
 ```bash
 cd AX-WMS/services
-WMS_TEST_ADMIN_DATABASE_URL="postgresql://greeme:moon4606@127.0.0.1:15432/postgres" \
+WMS_TEST_ADMIN_DATABASE_URL="postgresql://greeme:${POSTGRES_PASSWORD}@127.0.0.1:15432/postgres" \
   cargo test --test mes_wms_e2e -- --ignored --nocapture
 ```
